@@ -35,7 +35,7 @@
 #	/set_name
 #	/version
 #
-FROM golang:1.25
+FROM golang:1.27.3
 MAINTAINER Steve Willoughby <swilloughby@newrelic.com>
 WORKDIR /go
 RUN git clone https://github.com/newrelic/go-agent
