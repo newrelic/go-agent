@@ -39,7 +39,6 @@ const w3cVersion = "00"
 type nrSegment interface {
 	End()
 	AddAttribute(key string, val any)
-	AddLink(spanID, traceID string, start time.Time)
 	AddOtelSpanID(spanID string)
 	AddSpanEventEvent(name string, start time.Time, attrs newrelic.SpanEventAttributes)
 }
@@ -354,8 +353,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				p.seg.parentTxn.NoticeError(nrErr)
 			}
 			for _, link := range links {
-				p.seg.seg.AddLink(link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime())
-				//integrationsupport.AddLinkToSegment(link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime())
+				integrationsupport.AddLinkToSegment(p.seg.seg, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime())
 			}
 			for i, event := range events {
 				if i > 99 {

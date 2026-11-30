@@ -48,7 +48,7 @@ type AddLinkToTransactioner interface {
 }
 
 type AddLinkToSegmenter interface {
-	addLinkToSegment(spanID, traceID string, start time.Time)
+	AddLinkToSegment(spanID, traceID string, start time.Time, startTime any)
 }
 
 type AddSpanEventEventToTransactioner interface {
@@ -83,8 +83,11 @@ func AddLinkToTransaction(txn interface{}, spanID, traceID string, start time.Ti
 	}
 }
 
-func AddLinkToSegment(seg interface{}, spanID, traceID string, start time.Time) {
-	if aa, ok := seg.(AddLinkToSegmenter); ok {
-		aa.addLinkToSegment(spanID, traceID, start)
+// AddLinkToSegment adds a span link to the span identified by startTime (a
+// newrelic.SegmentStartTime, typed any to avoid an import cycle). thd is
+// SegmentStartTime.Private.
+func AddLinkToSegment(thd interface{}, spanID, traceID string, start time.Time, startTime any) {
+	if aa, ok := thd.(AddLinkToSegmenter); ok {
+		aa.AddLinkToSegment(spanID, traceID, start, startTime)
 	}
 }

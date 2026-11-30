@@ -421,6 +421,26 @@ func (thread *tracingThread) RemoveErrorSpanAttribute(key string) {
 	delete(thread.stack[stackLen-1].agentAttributes, key)
 }
 
+// AddLinkToSegment adds a span link to the frame identified by st rather than
+// the top of the stack. start is the start time recorded on the link.
+func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time.Time, st SegmentStartTime) {
+	s := st.start
+	if s.Stamp == 0 || s.Depth < 0 || s.Depth >= len(thread.stack) {
+		return
+	}
+	frame := &thread.stack[s.Depth]
+	// The stamp ensures the frame at this depth is still the same segment and
+	// was not ended and replaced by another one.
+	if frame.Stamp != s.Stamp {
+		return
+	}
+	frame.spanLinks = append(frame.spanLinks, LinkedSpan{
+		spanID:    spanID,
+		traceID:   traceID,
+		startTime: start,
+	})
+}
+
 // startSegment begins a segment.
 func startSegment(t *txnData, thread *tracingThread, now time.Time) segmentStartTime {
 	tm := t.time(now)
