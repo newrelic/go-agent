@@ -1446,6 +1446,39 @@ func (thd *thread) AddLinkToSegment(spanID, traceID string, start time.Time, sta
 	thd.thread.AddLinkToSegment(spanID, traceID, start, st)
 }
 
+func (thd *thread) AddSpanEventToSegment(name string, start time.Time, attrs any, startTime any) {
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		return
+	}
+	a, ok := attrs.(SpanEventAttributes)
+	if !ok && attrs != nil {
+		return
+	}
+
+	thd.thread.AddSpanEventToSegment(name, start, a, st)
+}
+
+func (thd *thread) AddOTelSpanIDToSegment(otelSpanID string, startTime any) {
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		return
+	}
+	thd.thread.AddOTelSpanIDToSegment(otelSpanID, st)
+}
+
 // AddLinkToTransaction adds a span link to the transaction. addLink takes the
 // txn lock itself, so it must not be held here.
 func (thd *thread) AddLinkToTransaction(spanID, traceID string, start time.Time) {

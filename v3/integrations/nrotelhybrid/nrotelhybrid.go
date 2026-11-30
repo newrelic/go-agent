@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/newrelic/go-agent/v3/newrelic"
 	"github.com/newrelic/go-agent/v3/newrelic/integrationsupport"
@@ -39,8 +38,6 @@ const w3cVersion = "00"
 type nrSegment interface {
 	End()
 	AddAttribute(key string, val any)
-	AddOtelSpanID(spanID string)
-	AddSpanEventEvent(name string, start time.Time, attrs newrelic.SpanEventAttributes)
 }
 
 // tracer that implements oteltrace.Tracer
@@ -285,7 +282,7 @@ func (p *hybridSpan) startSegment(s trace.ReadWriteSpan, parentTxn *newrelic.Tra
 	}
 	seg := parentTxn.StartSegment(s.Name())
 	otelSpanID := s.SpanContext().SpanID()
-	seg.AddOtelSpanID(otelSpanID.String())
+	integrationsupport.AddOTelSpanIDToSegment(seg, otelSpanID.String())
 	p.seg = &hybridSegment{
 		seg:       seg,
 		parentTxn: parentTxn,
@@ -360,7 +357,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 					p.app.RecordCustomMetric(spanEventEventsDroppedMetricName, 1.0)
 					continue
 				}
-				p.seg.seg.AddSpanEventEvent(event.Name, event.Time, otelEventAttributes(event.Attributes))
+				integrationsupport.AddSpanEventToSegment(p.seg.seg, event.Name, event.Time, otelEventAttributes(event.Attributes))
 			}
 			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, newrelic.SpanAttributeStatusCode, status.Code.String(), nil)
 			if status.Code == codes.Error {

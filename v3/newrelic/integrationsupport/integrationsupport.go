@@ -88,6 +88,40 @@ func AddLinkToSegment(seg nrSegment, spanID, traceID string, start time.Time) {
 	internal.AddLinkToSegment(st.Private, spanID, traceID, start, st)
 }
 
+func AddSpanEventToSegment(seg nrSegment, name string, start time.Time, attrs newrelic.SpanEventAttributes) {
+	var st newrelic.SegmentStartTime
+	switch s := seg.(type) {
+	case *newrelic.DatastoreSegment:
+		st = s.StartTime
+	case *newrelic.ExternalSegment:
+		st = s.StartTime
+	case *newrelic.MessageProducerSegment:
+		st = s.StartTime
+	case *newrelic.Segment:
+		st = s.StartTime
+	default:
+		return
+	}
+	internal.AddSpanEventToSegment(st.Private, name, start, attrs, st)
+}
+
+func AddOTelSpanIDToSegment(seg nrSegment, spanID string) {
+	var st newrelic.SegmentStartTime
+	switch s := seg.(type) {
+	case *newrelic.DatastoreSegment:
+		st = s.StartTime
+	case *newrelic.ExternalSegment:
+		st = s.StartTime
+	case *newrelic.MessageProducerSegment:
+		st = s.StartTime
+	case *newrelic.Segment:
+		st = s.StartTime
+	default:
+		return
+	}
+	internal.AddOTelSpanIDToSegment(st.Private, spanID, st)
+}
+
 // This code below is used for testing and is based on the similar code in internal_test.go in
 // the newrelic package. That code is not exported, though, and we frequently need something similar
 // for integration packages, so it is copied here.

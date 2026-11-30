@@ -51,6 +51,14 @@ type AddLinkToSegmenter interface {
 	AddLinkToSegment(spanID, traceID string, start time.Time, startTime any)
 }
 
+type AddSpanEventToSegmenter interface {
+	AddSpanEventToSegment(name string, start time.Time, attrs any, startTime any)
+}
+
+type AddOTelSpanIDToSegmenter interface {
+	AddOTelSpanIDToSegment(otelSpanID string, startTime any)
+}
+
 type AddSpanEventEventToTransactioner interface {
 	AddSpanEventEventToTransaction(name string, start time.Time, attrs any)
 }
@@ -89,5 +97,17 @@ func AddLinkToTransaction(txn interface{}, spanID, traceID string, start time.Ti
 func AddLinkToSegment(thd interface{}, spanID, traceID string, start time.Time, startTime any) {
 	if aa, ok := thd.(AddLinkToSegmenter); ok {
 		aa.AddLinkToSegment(spanID, traceID, start, startTime)
+	}
+}
+
+func AddSpanEventToSegment(thd interface{}, name string, start time.Time, attrs any, startTime any) {
+	if aa, ok := thd.(AddSpanEventToSegmenter); ok {
+		aa.AddSpanEventToSegment(name, start, attrs, startTime)
+	}
+}
+
+func AddOTelSpanIDToSegment(thd interface{}, otelSpanID string, startTime any) {
+	if aa, ok := thd.(AddOTelSpanIDToSegmenter); ok {
+		aa.AddOTelSpanIDToSegment(otelSpanID, startTime)
 	}
 }
