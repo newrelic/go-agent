@@ -1489,9 +1489,17 @@ var (
 	// Ensure that txn implements AddAgentAttributer to avoid breaking
 	// integration package type assertions.
 	_ internal.AddAgentAttributer = &txn{}
-	// Ensure that thread implements the segment link hook; a mismatch would
-	// otherwise silently disable the type assertion in internal.
-	_ internal.AddLinkToSegmenter = &thread{}
+	// Ensure that thread implements the hidden integration hooks. Transaction.Private
+	// and SegmentStartTime.Private both hold a *thread, and the helpers in
+	// internal use type assertions, so a signature mismatch would otherwise
+	// compile and silently do nothing.
+	_ internal.AddAgentSpanAttributer           = &thread{}
+	_ internal.AddAgentSpanAtAttributer         = &thread{}
+	_ internal.AddLinkToTransactioner           = &thread{}
+	_ internal.AddLinkToSegmenter               = &thread{}
+	_ internal.AddSpanEventEventToTransactioner = &thread{}
+	_ internal.AddSpanEventToSegmenter          = &thread{}
+	_ internal.AddOTelSpanIDToSegmenter         = &thread{}
 )
 
 func (txn *txn) AddAgentAttribute(name string, stringVal string, otherVal interface{}) {
