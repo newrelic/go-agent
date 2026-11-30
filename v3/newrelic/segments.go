@@ -21,11 +21,8 @@ type SegmentStartTime struct {
 // Segment is used to instrument functions, methods, and blocks of code.  The
 // easiest way use Segment is the Transaction.StartSegment method.
 type Segment struct {
-	StartTime       SegmentStartTime
-	Name            string
-	Links           []LinkedSpan
-	SpanEventEvents []SpanEventEvent
-	otelSpanID      string // origin span ID if created from OTEL span
+	StartTime SegmentStartTime
+	Name      string
 }
 
 // LinkedSpan references another segment (possibly from an external source like OTEL)
@@ -157,10 +154,6 @@ type DatastoreSegment struct {
 	// secureAgentEvent is used when vulnerability scanning is enabled to
 	// record security-related information about the datastore operations.
 	secureAgentEvent any
-
-	Links           []LinkedSpan
-	otelSpanID      string // origin span ID if created from OTEL span
-	SpanEventEvents []SpanEventEvent
 }
 
 // SetSecureAgentEvent allows integration packages to set the secureAgentEvent
@@ -212,10 +205,6 @@ type ExternalSegment struct {
 	// secureAgentEvent records security information when vulnerability
 	// scanning is enabled.
 	secureAgentEvent any
-
-	Links           []LinkedSpan
-	otelSpanID      string // origin span ID if created from OTEL span
-	SpanEventEvents []SpanEventEvent
 }
 
 // MessageProducerSegment instruments calls to add messages to a queueing system.
@@ -235,10 +224,6 @@ type MessageProducerSegment struct {
 	// DestinationTemporary must be set to true if destination is temporary
 	// to improve metric grouping.
 	DestinationTemporary bool
-
-	Links           []LinkedSpan
-	otelSpanID      string // origin span ID if created from OTEL span
-	SpanEventEvents []SpanEventEvent
 }
 
 // MessageDestinationType is used for the MessageSegment.DestinationType field.
