@@ -969,7 +969,7 @@ func endBasic(s *Segment) error {
 	if txn.finished {
 		err = errAlreadyEnded
 	} else {
-		err = endBasicSegment(&txn.txnData, thd.thread, s.StartTime.start, time.Now(), s.Name, s.Links, s.SpanEventEvents, s.otelSpanID)
+		err = endBasicSegment(&txn.txnData, thd.thread, s.StartTime.start, time.Now(), s.Name)
 	}
 	txn.Unlock()
 	return err
@@ -1023,9 +1023,6 @@ func endDatastore(s *DatastoreSegment) error {
 		PortPathOrID:       s.PortPathOrID,
 		Database:           s.DatabaseName,
 		ThisHost:           txn.appRun.Config.hostname,
-		Links:              s.Links,
-		SpanEventEvents:    s.SpanEventEvents,
-		otelSpanID:         s.otelSpanID,
 	})
 }
 
@@ -1081,20 +1078,17 @@ func endExternal(s *ExternalSegment) error {
 		return err
 	}
 	return endExternalSegment(endExternalParams{
-		TxnData:         &txn.txnData,
-		Thread:          thd.thread,
-		Start:           s.StartTime.start,
-		Now:             time.Now(),
-		Logger:          txn.Config.Logger,
-		Response:        s.Response,
-		URL:             u,
-		Host:            s.Host,
-		Library:         s.Library,
-		Method:          externalSegmentMethod(s),
-		StatusCode:      s.statusCode,
-		Links:           s.Links,
-		SpanEventEvents: s.SpanEventEvents,
-		otelSpanID:      s.otelSpanID,
+		TxnData:    &txn.txnData,
+		Thread:     thd.thread,
+		Start:      s.StartTime.start,
+		Now:        time.Now(),
+		Logger:     txn.Config.Logger,
+		Response:   s.Response,
+		URL:        u,
+		Host:       s.Host,
+		Library:    s.Library,
+		Method:     externalSegmentMethod(s),
+		StatusCode: s.statusCode,
 	})
 }
 
@@ -1125,9 +1119,6 @@ func endMessage(s *MessageProducerSegment) error {
 		DestinationName: s.DestinationName,
 		DestinationType: string(s.DestinationType),
 		DestinationTemp: s.DestinationTemporary,
-		Links:           s.Links,
-		SpanEventEvents: s.SpanEventEvents,
-		otelSpanID:      s.otelSpanID,
 	})
 }
 
@@ -1439,6 +1430,22 @@ func (thd *thread) AddSpanEventEventToTransaction(name string, start time.Time, 
 	thd.logAPIError(thd.addSpanEventEvent(name, start, a), "add span event", nil)
 }
 
+// AddLinkToSegment adds a span link to the span identified by startTime (a
+// SegmentStartTime) instead of the top of the stack.
+func (thd *thread) AddLinkToSegment(spanID, traceID string, start time.Time, startTime any) {
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		return
+	}
+	thd.thread.AddLinkToSegment(spanID, traceID, start, st)
+}
+
 // AddLinkToTransaction adds a span link to the transaction. addLink takes the
 // txn lock itself, so it must not be held here.
 func (thd *thread) AddLinkToTransaction(spanID, traceID string, start time.Time) {
@@ -1449,6 +1456,9 @@ var (
 	// Ensure that txn implements AddAgentAttributer to avoid breaking
 	// integration package type assertions.
 	_ internal.AddAgentAttributer = &txn{}
+	// Ensure that thread implements the segment link hook; a mismatch would
+	// otherwise silently disable the type assertion in internal.
+	_ internal.AddLinkToSegmenter = &thread{}
 )
 
 func (txn *txn) AddAgentAttribute(name string, stringVal string, otherVal interface{}) {

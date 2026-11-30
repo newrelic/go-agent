@@ -85,7 +85,7 @@ func AddLinkToSegment(seg nrSegment, spanID, traceID string, start time.Time) {
 	default:
 		return
 	}
-	internal.AddLinkToSegment(st.Private, spanID, traceID, start)
+	internal.AddLinkToSegment(st.Private, spanID, traceID, start, st)
 }
 
 // This code below is used for testing and is based on the similar code in internal_test.go in

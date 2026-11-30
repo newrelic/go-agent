@@ -102,13 +102,6 @@ func (se *SpanEventEvent) WriteJSON(buf *bytes.Buffer, e *spanEvent) {
 }
 
 func (s *DatastoreSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *DatastoreSegment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
 func (s *DatastoreSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
 	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
 		name:       name,
@@ -117,13 +110,6 @@ func (s *DatastoreSegment) AddSpanEventEvent(name string, start time.Time, attrs
 	})
 }
 func (s *Segment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *Segment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
 func (s *Segment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
 	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
 		name:       name,
@@ -135,13 +121,6 @@ func (s *Segment) SpanID() string {
 	return s.StartTime.thread.segmentSpanID(s.StartTime.start)
 }
 func (s *ExternalSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *ExternalSegment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
 func (s *ExternalSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
 	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
 		name:       name,
@@ -150,13 +129,7 @@ func (s *ExternalSegment) AddSpanEventEvent(name string, start time.Time, attrs 
 	})
 }
 func (s *MessageProducerSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *MessageProducerSegment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
+
 func (s *MessageProducerSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
 	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
 		name:       name,
