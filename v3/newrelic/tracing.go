@@ -441,6 +441,38 @@ func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time
 	})
 }
 
+func (thread *tracingThread) AddSpanEventToSegment(name string, start time.Time, attrs SpanEventAttributes, st SegmentStartTime) {
+	s := st.start
+	if s.Stamp == 0 || s.Depth < 0 || s.Depth >= len(thread.stack) {
+		return
+	}
+	frame := &thread.stack[s.Depth]
+	// The stamp ensures the frame at this depth is still the same segment and
+	// was not ended and replaced by another one.
+	if frame.Stamp != s.Stamp {
+		return
+	}
+	frame.spanEvents = append(frame.spanEvents, SpanEventEvent{
+		name:       name,
+		startTime:  start,
+		attributes: attrs,
+	})
+}
+
+func (thread *tracingThread) AddOTelSpanIDToSegment(otelSpanID string, st SegmentStartTime) {
+	s := st.start
+	if s.Stamp == 0 || s.Depth < 0 || s.Depth >= len(thread.stack) {
+		return
+	}
+	frame := &thread.stack[s.Depth]
+	// The stamp ensures the frame at this depth is still the same segment and
+	// was not ended and replaced by another one.
+	if frame.Stamp != s.Stamp {
+		return
+	}
+	frame.otelSpanID = otelSpanID
+}
+
 // startSegment begins a segment.
 func startSegment(t *txnData, thread *tracingThread, now time.Time) segmentStartTime {
 	tm := t.time(now)

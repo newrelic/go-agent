@@ -101,41 +101,8 @@ func (se *SpanEventEvent) WriteJSON(buf *bytes.Buffer, e *spanEvent) {
 	buf.WriteByte(']')
 }
 
-func (s *DatastoreSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *DatastoreSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
-}
-func (s *Segment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *Segment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
-}
 func (s *Segment) SpanID() string {
 	return s.StartTime.thread.segmentSpanID(s.StartTime.start)
-}
-func (s *ExternalSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *ExternalSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
-}
-func (s *MessageProducerSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-
-func (s *MessageProducerSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
 }
 
 // DatastoreSegment is used to instrument calls to databases and object stores.
