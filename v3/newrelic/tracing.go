@@ -385,18 +385,34 @@ func (thread *tracingThread) AddAgentSpanAttribute(key string, val string) {
 	}
 }
 
-func (thread *tracingThread) AddAgentSpanAttributeAt(key, val string, otherVal interface{}, startTime SegmentStartTime) {
-	s := startTime.start
-	if s.Stamp == 0 || s.Depth < 0 || s.Depth >= len(thread.stack) {
-		return
+// frameAt returns the stack frame of the segment identified by st, or an error
+// if st is malformed or the segment is no longer on the stack.
+func (thread *tracingThread) frameAt(st SegmentStartTime) (*segmentFrame, error) {
+	s := st.start
+	if s.Stamp == 0 || s.Depth < 0 {
+		return nil, errMalformedSegment
+	}
+	if s.Depth >= len(thread.stack) {
+		return nil, errSegmentOrder
 	}
 	frame := &thread.stack[s.Depth]
 	// The stamp ensures the frame at this depth is still the same segment and
 	// was not ended and replaced by another one.
 	if frame.Stamp != s.Stamp {
-		return
+		return nil, errSegmentOrder
+	}
+	return frame, nil
+}
+
+// AddAgentSpanAttributeAt adds an agent attribute to the span identified by
+// startTime rather than the top of the stack.
+func (thread *tracingThread) AddAgentSpanAttributeAt(key, val string, otherVal interface{}, startTime SegmentStartTime) error {
+	frame, err := thread.frameAt(startTime)
+	if err != nil {
+		return err
 	}
 	frame.agentAttributes.addString(key, val)
+	return nil
 }
 
 // AddUserSpanAttribute allows custom attributes to be added to spans.
@@ -423,54 +439,39 @@ func (thread *tracingThread) RemoveErrorSpanAttribute(key string) {
 
 // AddLinkToSegment adds a span link to the frame identified by st rather than
 // the top of the stack. start is the start time recorded on the link.
-func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time.Time, st SegmentStartTime) {
-	s := st.start
-	if s.Stamp == 0 || s.Depth < 0 || s.Depth >= len(thread.stack) {
-		return
-	}
-	frame := &thread.stack[s.Depth]
-	// The stamp ensures the frame at this depth is still the same segment and
-	// was not ended and replaced by another one.
-	if frame.Stamp != s.Stamp {
-		return
+func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time.Time, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
 	}
 	frame.spanLinks = append(frame.spanLinks, LinkedSpan{
 		spanID:    spanID,
 		traceID:   traceID,
 		startTime: start,
 	})
+	return nil
 }
 
-func (thread *tracingThread) AddSpanEventToSegment(name string, start time.Time, attrs SpanEventAttributes, st SegmentStartTime) {
-	s := st.start
-	if s.Stamp == 0 || s.Depth < 0 || s.Depth >= len(thread.stack) {
-		return
-	}
-	frame := &thread.stack[s.Depth]
-	// The stamp ensures the frame at this depth is still the same segment and
-	// was not ended and replaced by another one.
-	if frame.Stamp != s.Stamp {
-		return
+func (thread *tracingThread) AddSpanEventToSegment(name string, start time.Time, attrs SpanEventAttributes, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
 	}
 	frame.spanEvents = append(frame.spanEvents, SpanEventEvent{
 		name:       name,
 		startTime:  start,
 		attributes: attrs,
 	})
+	return nil
 }
 
-func (thread *tracingThread) AddOTelSpanIDToSegment(otelSpanID string, st SegmentStartTime) {
-	s := st.start
-	if s.Stamp == 0 || s.Depth < 0 || s.Depth >= len(thread.stack) {
-		return
-	}
-	frame := &thread.stack[s.Depth]
-	// The stamp ensures the frame at this depth is still the same segment and
-	// was not ended and replaced by another one.
-	if frame.Stamp != s.Stamp {
-		return
+func (thread *tracingThread) AddOTelSpanIDToSegment(otelSpanID string, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
 	}
 	frame.otelSpanID = otelSpanID
+	return nil
 }
 
 // startSegment begins a segment.

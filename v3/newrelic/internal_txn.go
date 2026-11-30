@@ -637,12 +637,13 @@ func (txn *txn) AddAttribute(name string, value interface{}) error {
 }
 
 var (
-	errorsDisabled        = errors.New("errors disabled")
-	errNilError           = errors.New("nil error")
-	errAlreadyEnded       = errors.New("transaction has already ended")
-	errSecurityPolicy     = errors.New("disabled by security policy")
-	errTransactionIgnored = errors.New("transaction has been ignored")
-	errBrowserDisabled    = errors.New("browser disabled by local configuration")
+	errorsDisabled         = errors.New("errors disabled")
+	errNilError            = errors.New("nil error")
+	errAlreadyEnded        = errors.New("transaction has already ended")
+	errSpanEventAttributes = errors.New("span event attributes do not implement SpanEventAttributes")
+	errSecurityPolicy      = errors.New("disabled by security policy")
+	errTransactionIgnored  = errors.New("transaction has been ignored")
+	errBrowserDisabled     = errors.New("browser disabled by local configuration")
 )
 
 const (
@@ -1388,17 +1389,20 @@ func (thd *thread) AddAgentSpanAttribute(key string, val string) {
 // AddAgentSpanAttributeAt adds an agent attribute to the span identified by
 // startTime (a SegmentStartTime) instead of the top of the stack.
 func (thd *thread) AddAgentSpanAttributeAt(key string, val string, otherVal interface{}, startTime any) {
+	const op = "add agent span attribute to segment"
 	st, ok := startTime.(SegmentStartTime)
 	if !ok {
+		thd.logAPIError(errMalformedSegment, op, nil)
 		return
 	}
 	txn := thd.txn
 	txn.Lock()
 	defer txn.Unlock()
 	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
 		return
 	}
-	thd.thread.AddAgentSpanAttributeAt(key, val, otherVal, st)
+	thd.logAPIError(thd.thread.AddAgentSpanAttributeAt(key, val, otherVal, st), op, nil)
 }
 
 func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
@@ -1425,6 +1429,7 @@ func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
 func (thd *thread) AddSpanEventEventToTransaction(name string, start time.Time, attrs any) {
 	a, ok := attrs.(SpanEventAttributes)
 	if !ok && attrs != nil {
+		thd.logAPIError(errSpanEventAttributes, "add span event", nil)
 		return
 	}
 	thd.logAPIError(thd.addSpanEventEvent(name, start, a), "add span event", nil)
@@ -1433,50 +1438,59 @@ func (thd *thread) AddSpanEventEventToTransaction(name string, start time.Time, 
 // AddLinkToSegment adds a span link to the span identified by startTime (a
 // SegmentStartTime) instead of the top of the stack.
 func (thd *thread) AddLinkToSegment(spanID, traceID string, start time.Time, startTime any) {
+	const op = "add link to segment"
 	st, ok := startTime.(SegmentStartTime)
 	if !ok {
+		thd.logAPIError(errMalformedSegment, op, nil)
 		return
 	}
 	txn := thd.txn
 	txn.Lock()
 	defer txn.Unlock()
 	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
 		return
 	}
-	thd.thread.AddLinkToSegment(spanID, traceID, start, st)
+	thd.logAPIError(thd.thread.AddLinkToSegment(spanID, traceID, start, st), op, nil)
 }
 
 func (thd *thread) AddSpanEventToSegment(name string, start time.Time, attrs any, startTime any) {
+	const op = "add span event to segment"
 	st, ok := startTime.(SegmentStartTime)
 	if !ok {
-		return
-	}
-	txn := thd.txn
-	txn.Lock()
-	defer txn.Unlock()
-	if txn.finished {
+		thd.logAPIError(errMalformedSegment, op, nil)
 		return
 	}
 	a, ok := attrs.(SpanEventAttributes)
 	if !ok && attrs != nil {
-		return
-	}
-
-	thd.thread.AddSpanEventToSegment(name, start, a, st)
-}
-
-func (thd *thread) AddOTelSpanIDToSegment(otelSpanID string, startTime any) {
-	st, ok := startTime.(SegmentStartTime)
-	if !ok {
+		thd.logAPIError(errSpanEventAttributes, op, nil)
 		return
 	}
 	txn := thd.txn
 	txn.Lock()
 	defer txn.Unlock()
 	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
 		return
 	}
-	thd.thread.AddOTelSpanIDToSegment(otelSpanID, st)
+	thd.logAPIError(thd.thread.AddSpanEventToSegment(name, start, a, st), op, nil)
+}
+
+func (thd *thread) AddOTelSpanIDToSegment(otelSpanID string, startTime any) {
+	const op = "add OTel span ID to segment"
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		thd.logAPIError(errMalformedSegment, op, nil)
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
+		return
+	}
+	thd.logAPIError(thd.thread.AddOTelSpanIDToSegment(otelSpanID, st), op, nil)
 }
 
 // AddLinkToTransaction adds a span link to the transaction. addLink takes the
