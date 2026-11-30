@@ -355,6 +355,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			}
 			for _, link := range links {
 				p.seg.seg.AddLink(link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime())
+				//integrationsupport.AddLinkToSegment(link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime())
 			}
 			for i, event := range events {
 				if i > 99 {
