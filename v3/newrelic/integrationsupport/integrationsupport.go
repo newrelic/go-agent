@@ -57,7 +57,6 @@ func AddAgentSpanAttribute(txn *newrelic.Transaction, key string, val string) {
 	internal.AddAgentSpanAttribute(txn.Private, key, val)
 }
 
-
 func AddSpanEventEventToTransaction(txn *newrelic.Transaction, name string, start time.Time, attrs newrelic.SpanEventAttributes) {
 	if txn == nil {
 		return
@@ -70,6 +69,23 @@ func AddLinkToTransaction(txn *newrelic.Transaction, spanID, traceID string, sta
 		return
 	}
 	internal.AddLinkToTransaction(txn.Private, spanID, traceID, start)
+}
+
+func AddLinkToSegment(seg nrSegment, spanID, traceID string, start time.Time) {
+	var st newrelic.SegmentStartTime
+	switch s := seg.(type) {
+	case *newrelic.DatastoreSegment:
+		st = s.StartTime
+	case *newrelic.ExternalSegment:
+		st = s.StartTime
+	case *newrelic.MessageProducerSegment:
+		st = s.StartTime
+	case *newrelic.Segment:
+		st = s.StartTime
+	default:
+		return
+	}
+	internal.AddLinkToSegment(st.Private, spanID, traceID, start)
 }
 
 // This code below is used for testing and is based on the similar code in internal_test.go in

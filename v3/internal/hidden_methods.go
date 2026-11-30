@@ -47,6 +47,9 @@ type AddLinkToTransactioner interface {
 	AddLinkToTransaction(spanID, traceID string, start time.Time)
 }
 
+type AddLinkToSegmenter interface {
+	addLinkToSegment(spanID, traceID string, start time.Time)
+}
 
 type AddSpanEventEventToTransactioner interface {
 	AddSpanEventEventToTransaction(name string, start time.Time, attrs any)
@@ -77,5 +80,11 @@ func AddSpanEventEventToTransaction(txn interface{}, name string, start time.Tim
 func AddLinkToTransaction(txn interface{}, spanID, traceID string, start time.Time) {
 	if aa, ok := txn.(AddLinkToTransactioner); ok {
 		aa.AddLinkToTransaction(spanID, traceID, start)
+	}
+}
+
+func AddLinkToSegment(seg interface{}, spanID, traceID string, start time.Time) {
+	if aa, ok := seg.(AddLinkToSegmenter); ok {
+		aa.addLinkToSegment(spanID, traceID, start)
 	}
 }
