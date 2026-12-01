@@ -344,6 +344,72 @@ func TestSpanLinkEventStaleSegment(t *testing.T) {
 	}
 }
 
+func TestOTelSpanIDDepth(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+
+	// Set the ID on the outer segment while the inner one is still open.
+	err := thread.AddOTelSpanIDToSegment("otelspanid", SegmentStartTime{start: t1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+	endBasicSegment(txndata, thread, t1, start.Add(6*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if id := txndata.SpanEvents[0].otelSpanID; id != "" {
+		t.Fatalf("Expected no otelSpanID on inner segment, got %q", id)
+	}
+
+	if id := txndata.SpanEvents[1].otelSpanID; id != "otelspanid" {
+		t.Fatalf("Expected otelSpanID %q on outer segment, got %q", "otelspanid", id)
+	}
+}
+
+func TestOTelSpanIDStaleSegment(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+
+	// t2 has ended, so its frame is gone and the ID must be rejected.
+	err := thread.AddOTelSpanIDToSegment("otelspanid", SegmentStartTime{start: t2})
+	if err != errSegmentOrder {
+		t.Errorf("wanted errSegmentOrder got %v", err)
+	}
+	endBasicSegment(txndata, thread, t1, start.Add(6*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if id := txndata.SpanEvents[0].otelSpanID; id != "" {
+		t.Fatalf("Expected no otelSpanID on inner segment, got %q", id)
+	}
+
+	if id := txndata.SpanEvents[1].otelSpanID; id != "" {
+		t.Fatalf("Expected no otelSpanID on outer segment, got %q", id)
+	}
+}
+
 type fakeEventAttributes []struct {
 	Key   string
 	Value string
