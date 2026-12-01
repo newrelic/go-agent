@@ -280,6 +280,141 @@ func TestNilSpanEvent(t *testing.T) {
 	}
 }
 
+func TestSpanLinkEventDepth(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+
+	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanLinks) != 0 {
+		t.Fatalf("Expected 0 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+
+	if len(txndata.SpanEvents[1].SpanLinks) != 1 {
+		t.Fatalf("Expected 1 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+}
+
+func TestSpanLinkEventStaleSegment(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+
+	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t2})
+	if err != errSegmentOrder {
+		t.Errorf("wanted errSegmentOrder got %v", err)
+	}
+	err = endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanLinks) != 0 {
+		t.Fatalf("Expected 0 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+
+	if len(txndata.SpanEvents[1].SpanLinks) != 0 {
+		t.Fatalf("Expected 0 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+}
+
+type fakeEventAttributes []struct {
+	Key   string
+	Value string
+}
+
+func (a fakeEventAttributes) WriteAttributes(write func(key string, val any)) {}
+
+func TestSpanEventEventDepth(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+
+	err := thread.AddSpanEventToSegment("spaneventevent", start, fakeEventAttributes{}, SegmentStartTime{start: t2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanEventEvents) != 1 {
+		t.Fatalf("Expected 1 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
+	}
+
+	if len(txndata.SpanEvents[1].SpanEventEvents) != 0 {
+		t.Fatalf("Expected 0 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
+	}
+}
+
+func TestSpanEventEventStaleSegment(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+
+	err := thread.AddSpanEventToSegment("spaneventevent", start, fakeEventAttributes{}, SegmentStartTime{start: t2})
+	if err != errSegmentOrder {
+		t.Errorf("wanted errSegmentOrder got %v", err)
+	}
+	err = endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanEventEvents) != 0 {
+		t.Fatalf("Expected 0 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
+	}
+
+	if len(txndata.SpanEvents[1].SpanEventEvents) != 0 {
+		t.Fatalf("Expected 0 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
+	}
+}
+
 func TestDefaultSpanEvent(t *testing.T) {
 	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
 
