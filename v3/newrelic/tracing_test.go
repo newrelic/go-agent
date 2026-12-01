@@ -1350,3 +1350,90 @@ func Test_spanAttributeMap_addString(t *testing.T) {
 		})
 	}
 }
+
+func Test_tracingThread_frameAt(t *testing.T) {
+	frame := func(stamp segmentStamp) segmentFrame {
+		return segmentFrame{segmentTime: segmentTime{Stamp: stamp}}
+	}
+	tests := []struct {
+		name  string
+		stack []segmentFrame
+		// Named input parameters for target function.
+		st SegmentStartTime
+		// wantErr is the exact error expected, or nil on success.
+		wantErr error
+		// wantIdx is the index into stack of the frame expected on success.
+		wantIdx int
+	}{
+		{
+			name:    "zero stamp returns malformed segment",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 0, Depth: 1}},
+			wantErr: errMalformedSegment,
+		},
+		{
+			name:    "zero stamp and zero depth returns malformed segment",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 0, Depth: 0}},
+			wantErr: errMalformedSegment,
+		},
+		{
+			name:    "negative depth returns malformed segment",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 1, Depth: -1}},
+			wantErr: errMalformedSegment,
+		},
+		{
+			name:    "empty stack returns segment order error",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 1, Depth: 0}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "depth past the end of the stack returns segment order error",
+			stack:   []segmentFrame{frame(1), frame(2)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 3}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "depth equal to the stack length returns segment order error",
+			stack:   []segmentFrame{frame(1), frame(2)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 2}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "stale stamp returns segment order error",
+			stack:   []segmentFrame{frame(7)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 0}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "matching stamp and depth returns the frame",
+			stack:   []segmentFrame{frame(4), frame(5)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 1}},
+			wantIdx: 1,
+		},
+		{
+			name:    "outer frame is found while an inner frame is open",
+			stack:   []segmentFrame{frame(4), frame(5)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 4, Depth: 0}},
+			wantIdx: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			thread := newTracingThread(&txnData{})
+			thread.stack = tt.stack
+			got, gotErr := thread.frameAt(tt.st)
+			if gotErr != tt.wantErr {
+				t.Fatalf("frameAt() error = %v, want %v", gotErr, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				if got != nil {
+					t.Errorf("frameAt() = %v, want nil on error", got)
+				}
+				return
+			}
+			// The frame must be the one in the stack, not a copy, so writes land on it.
+			if want := &thread.stack[tt.wantIdx]; got != want {
+				t.Errorf("frameAt() = %p, want %p (stack[%d])", got, want, tt.wantIdx)
+			}
+		})
+	}
+}
