@@ -55,10 +55,9 @@ const (
 	AttrExceptionType    = "exception.type"
 
 	// Instrumentation Scope Attributes
-	// Supported
 	AttrOTelScopeName    = "otel.scope.name"
-	AttrOTelScopeVerison = "otel.scope.version"
-	// Deprecated
+	AttrOTelScopeVersion = "otel.scope.version"
+	// Legacy aliases of otel.scope.*
 	AttrOTelLibraryName    = "otel.library.name"
 	AttrOTelLibraryVersion = "otel.library.version"
 )
