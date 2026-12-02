@@ -82,10 +82,7 @@ type nrSpan struct {
 
 func (s nrSpan) SpanContext() oteltrace.SpanContext { return s.sc }
 
-// nrSpanContextHook is registered on the application by NewTracerProvider and
-// is invoked by Transaction.StartSegmentCtx or Application.StartTransactionCtx.  If the ids can't be parsed, ctx is
-// returned unchanged.
-func nrSpanContextHook(ctx context.Context, traceID, spanID string, sampled bool) context.Context {
+func WithOTelContext(ctx context.Context, traceID, spanID string, sampled bool) context.Context {
 	tid, err := oteltrace.TraceIDFromHex(traceID)
 	if err != nil {
 		return ctx
@@ -129,8 +126,6 @@ func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOp
 		return trace.NewTracerProvider(opts...)
 	}
 
-	app.SetSegmentContextHook(nrSpanContextHook)
-	app.SetTransactionContextHook(nrSpanContextHook)
 	return &hybridTracerProvider{
 		app:      app,
 		provider: trace.NewTracerProvider(opts...),

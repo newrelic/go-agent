@@ -323,7 +323,8 @@ func RunOperation(t *testing.T, ctx context.Context, operations []OtelTestCaseOp
 		case CommandDoWorkInTransaction:
 			// do work in transaction
 			// begin a NR Transaction
-			ctx, txn := app.StartTransactionCtx(ctx, op.Parameters.TransactionName)
+			txn := app.StartTransaction(op.Parameters.TransactionName)
+			ctx = WithOTelContext(ctx, txn.GetLinkingMetadata().TraceID, txn.GetLinkingMetadata().SpanID, txn.IsSampled())
 			txnCtx := newrelic.NewContext(ctx, txn)
 			// run child operations
 			RunOperation(t, txnCtx, op.ChildOperations, app, externalCall)
@@ -332,7 +333,9 @@ func RunOperation(t *testing.T, ctx context.Context, operations []OtelTestCaseOp
 			// do work in segment
 			// begin a NR Segment
 			txn := newrelic.FromContext(ctx)
-			segCtx, seg := txn.StartSegmentCtx(ctx, op.Parameters.SegmentName)
+			seg := txn.StartSegment(op.Parameters.SegmentName)
+			segCtx := WithOTelContext(ctx, txn.GetLinkingMetadata().TraceID, seg.SpanID(), txn.IsSampled())
+
 			RunOperation(t, segCtx, op.ChildOperations, app, externalCall)
 			for _, assertion := range op.Assertions {
 				rule := assertion.Rule
