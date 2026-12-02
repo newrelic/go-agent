@@ -13,7 +13,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/sdk/instrumentation"
 	"go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/embedded"
@@ -341,15 +340,8 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			}
 
 			// Add Instrumentation Scope to txn as agent attributes
-			addAgentInstrumentationFunc := func(key string) {
-				if value, ok := scope.Attributes.Value(attribute.Key(key)); ok {
-					integrationsupport.AddAgentAttribute(p.txn, key, value.AsString(), nil)
-				}
-			}
-			addAgentInstrumentationFunc(AttrOTelScopeVerison)
-			addAgentInstrumentationFunc(AttrOTelScopeName)
-			addAgentInstrumentationFunc(AttrOTelLibraryVersion)
-			addAgentInstrumentationFunc(AttrOTelLibraryName)
+			integrationsupport.AddAgentAttribute(p.txn, AttrOTelScopeVerison, scope.Version, nil)
+			integrationsupport.AddAgentAttribute(p.txn, AttrOTelScopeName, scope.Name, nil)
 
 			integrationsupport.AddAgentAttribute(p.txn, newrelic.SpanAttributeStatusCode, status.Code.String(), nil) // what does OTel do here? string or int
 			if status.Code == codes.Error {
@@ -374,15 +366,8 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				integrationsupport.AddSpanEventToSegment(p.seg.seg, event.Name, event.Time, otelEventAttributes(event.Attributes))
 			}
 			// Add Instrumentation Scope to segment as agent attributes
-			addAgentInstrumentationFunc := func(key string) {
-				if value, ok := scope.Attributes.Value(attribute.Key(key)); ok {
-					integrationsupport.AddAgentAttributeToSegment(p.seg.seg, key, value.AsString(), nil)
-				}
-			}
-			addAgentInstrumentationFunc(AttrOTelScopeVerison)
-			addAgentInstrumentationFunc(AttrOTelScopeName)
-			addAgentInstrumentationFunc(AttrOTelLibraryVersion)
-			addAgentInstrumentationFunc(AttrOTelLibraryName)
+			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, AttrOTelScopeVerison, scope.Version, nil)
+			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, AttrOTelScopeName, scope.Name, nil)
 
 			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, newrelic.SpanAttributeStatusCode, status.Code.String(), nil)
 			if status.Code == codes.Error {
@@ -391,12 +376,6 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			p.seg.seg.End()
 		}
 	})
-}
-
-func addAgentAttributeFromInstrumentationScope(scope instrumentation.Scope, attr string, addAgentAttrFunc func(attr string)) {
-	if value, ok := scope.Attributes.Value(attr); ok {
-		addAgentAttrFunc(value.AsString())
-	}
 }
 
 // checks events on an OTel span for exceptions.  If they exist, the New Relic Error
