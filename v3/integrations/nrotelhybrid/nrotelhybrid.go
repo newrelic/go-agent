@@ -13,6 +13,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	"go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/embedded"
@@ -340,8 +341,9 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			}
 
 			// Add Instrumentation Scope to txn as agent attributes
-			integrationsupport.AddAgentAttribute(p.txn, AttrOTelScopeVerison, scope.Version, nil)
-			integrationsupport.AddAgentAttribute(p.txn, AttrOTelScopeName, scope.Name, nil)
+			addInstrumentationScopeAttributes(scope, func(k, v string) {
+				integrationsupport.AddAgentAttribute(p.txn, k, v, nil)
+			})
 
 			integrationsupport.AddAgentAttribute(p.txn, newrelic.SpanAttributeStatusCode, status.Code.String(), nil) // what does OTel do here? string or int
 			if status.Code == codes.Error {
@@ -366,8 +368,9 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				integrationsupport.AddSpanEventToSegment(p.seg.seg, event.Name, event.Time, otelEventAttributes(event.Attributes))
 			}
 			// Add Instrumentation Scope to segment as agent attributes
-			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, AttrOTelScopeVerison, scope.Version, nil)
-			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, AttrOTelScopeName, scope.Name, nil)
+			addInstrumentationScopeAttributes(scope, func(k, v string) {
+				integrationsupport.AddAgentAttributeToSegment(p.seg.seg, k, v, nil)
+			})
 
 			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, newrelic.SpanAttributeStatusCode, status.Code.String(), nil)
 			if status.Code == codes.Error {
@@ -376,6 +379,19 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			p.seg.seg.End()
 		}
 	})
+}
+
+// addInstrumentationScopeAttributes adds the instrumentation scope name/version
+// (and their legacy otel.library.* aliases) as agent attributes. Empty values are skipped.
+func addInstrumentationScopeAttributes(scope instrumentation.Scope, add func(key, value string)) {
+	if scope.Name != "" {
+		add(AttrOTelScopeName, scope.Name)
+		add(AttrOTelLibraryName, scope.Name)
+	}
+	if scope.Version != "" {
+		add(AttrOTelScopeVersion, scope.Version)
+		add(AttrOTelLibraryVersion, scope.Version)
+	}
 }
 
 // checks events on an OTel span for exceptions.  If they exist, the New Relic Error
