@@ -13,6 +13,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	"go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/embedded"
@@ -321,6 +322,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 		p.ReadWriteSpan.End(options...) // end inner OTel span
 		// TODO ADD STATUS AS AGENT ATTRIBUTES.  Do I need to add as fields to segment and transaction?
 		status := p.Status()
+		scope := p.InstrumentationScope()
 
 		switch {
 		case p.txn != nil:
@@ -337,6 +339,18 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				}
 				integrationsupport.AddSpanEventEventToTransaction(p.txn, event.Name, event.Time, otelEventAttributes(event.Attributes))
 			}
+
+			// Add Instrumentation Scope to txn as agent attributes
+			addAgentInstrumentationFunc := func(key string) {
+				if value, ok := scope.Attributes.Value(attribute.Key(key)); ok {
+					integrationsupport.AddAgentAttribute(p.txn, key, value.AsString(), nil)
+				}
+			}
+			addAgentInstrumentationFunc(AttrOTelScopeVerison)
+			addAgentInstrumentationFunc(AttrOTelScopeName)
+			addAgentInstrumentationFunc(AttrOTelLibraryVersion)
+			addAgentInstrumentationFunc(AttrOTelLibraryName)
+
 			integrationsupport.AddAgentAttribute(p.txn, newrelic.SpanAttributeStatusCode, status.Code.String(), nil) // what does OTel do here? string or int
 			if status.Code == codes.Error {
 				integrationsupport.AddAgentAttribute(p.txn, newrelic.SpanAttributeStatusDescription, status.Description, nil) // same as above
@@ -366,6 +380,12 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			p.seg.seg.End()
 		}
 	})
+}
+
+func addAgentAttributeFromInstrumentationScope(scope instrumentation.Scope, attr string, addAgentAttrFunc func(attr string)) {
+	if value, ok := scope.Attributes.Value(attr); ok {
+		addAgentAttrFunc(value.AsString())
+	}
 }
 
 // checks events on an OTel span for exceptions.  If they exist, the New Relic Error

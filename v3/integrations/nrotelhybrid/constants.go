@@ -53,6 +53,14 @@ const (
 	// Error Attributes
 	AttrExceptionMessage = "exception.message"
 	AttrExceptionType    = "exception.type"
+
+	// Instrumentation Scope Attributes
+	// Supported
+	AttrOTelScopeName    = "otel.scope.name"
+	AttrOTelScopeVerison = "otel.scope.version"
+	// Deprecated
+	AttrOTelLibraryName    = "otel.library.name"
+	AttrOTelLibraryVersion = "otel.library.version"
 )
 
 // NR segment/transaction attribute keys used by this package.
