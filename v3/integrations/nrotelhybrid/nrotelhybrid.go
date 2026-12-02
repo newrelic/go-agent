@@ -373,6 +373,17 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				}
 				integrationsupport.AddSpanEventToSegment(p.seg.seg, event.Name, event.Time, otelEventAttributes(event.Attributes))
 			}
+			// Add Instrumentation Scope to segment as agent attributes
+			addAgentInstrumentationFunc := func(key string) {
+				if value, ok := scope.Attributes.Value(attribute.Key(key)); ok {
+					integrationsupport.AddAgentAttributeToSegment(p.seg.seg, key, value.AsString(), nil)
+				}
+			}
+			addAgentInstrumentationFunc(AttrOTelScopeVerison)
+			addAgentInstrumentationFunc(AttrOTelScopeName)
+			addAgentInstrumentationFunc(AttrOTelLibraryVersion)
+			addAgentInstrumentationFunc(AttrOTelLibraryName)
+
 			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, newrelic.SpanAttributeStatusCode, status.Code.String(), nil)
 			if status.Code == codes.Error {
 				integrationsupport.AddAgentAttributeToSegment(p.seg.seg, newrelic.SpanAttributeStatusDescription, status.Description, nil) // same as above
