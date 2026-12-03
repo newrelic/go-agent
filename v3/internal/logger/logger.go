@@ -61,7 +61,18 @@ const logFlags = log.Ldate | log.Ltime | log.Lmicroseconds
 
 var (
 	logPid = fmt.Sprintf("(%d) ", os.Getpid())
+
+	// licenseKeyRe matches license keys in log output, capturing the first 10
+	// characters. Alphanumerics are matched (not just hex) so region-prefixed
+	// keys such as "eu01xx..." are fully redacted.
+	licenseKeyRe = regexp.MustCompile(`license_key=([a-zA-Z0-9.]{0,10})[a-zA-Z0-9.]*`)
 )
+
+// redactLicenseKeys replaces every license key in s with its first 10
+// characters followed by "[redacted]".
+func redactLicenseKeys(s string) string {
+	return licenseKeyRe.ReplaceAllString(s, "license_key=${1}[redacted]")
+}
 
 func (f *logFile) fire(level, msg string, ctx map[string]interface{}) {
 	js, err := json.Marshal(struct {
@@ -74,10 +85,9 @@ func (f *logFile) fire(level, msg string, ctx map[string]interface{}) {
 		ctx,
 	})
 	if err == nil {
-		// scrub license keys from any portion of the log message
-		re := regexp.MustCompile(`license_key=[a-fA-F0-9.]+`)
-		sanitized := re.ReplaceAllLiteralString(string(js), "license_key=[redacted]")
-		f.l.Print(sanitized)
+		// scrub license keys from any portion of the log message,
+		// keeping only the first 10 characters
+		f.l.Print(redactLicenseKeys(string(js)))
 	} else {
 		redactedMap := make(map[string]any, len(ctx))
 		for k, v := range ctx {
@@ -97,9 +107,7 @@ func (f *logFile) fire(level, msg string, ctx map[string]interface{}) {
 			redactedMap,
 		})
 		if err == nil {
-			re := regexp.MustCompile(`license_key=[a-fA-F0-9.]+`)
-			sanitized := re.ReplaceAllLiteralString(string(js), "license_key=[redacted]")
-			f.l.Print(sanitized)
+			f.l.Print(redactLicenseKeys(string(js)))
 		} else {
 			f.l.Printf("unable to marshal log entry")
 			// error value removed from message to avoid possibility of sensitive
