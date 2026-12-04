@@ -82,11 +82,18 @@ type nrSpan struct {
 
 func (s nrSpan) SpanContext() oteltrace.SpanContext { return s.sc }
 
-// nrSpanContextHook is registered on the application by NewTracerProvider and
-// is invoked by Transaction.StartSegmentCtx or Application.StartTransactionCtx.  If the ids can't be parsed, ctx is
-// returned unchanged.
-func nrSpanContextHook(ctx context.Context, traceID, spanID string, sampled bool) context.Context {
-	tid, err := oteltrace.TraceIDFromHex(traceID)
+// WithOTelContext returns a copy of ctx whose current OTel span carries the New
+// Relic trace and span IDs, so OTel spans started from it are parented to the
+// New Relic transaction or segment.  With a nil seg the transaction's span ID is
+// used; otherwise seg's span ID is used, and seg must have been started on txn.
+// If the IDs are unavailable or invalid, ctx is returned unchanged.
+func WithOTelContext(ctx context.Context, txn *newrelic.Transaction, seg *newrelic.Segment) context.Context {
+	md := txn.GetLinkingMetadata()
+	spanID := md.SpanID
+	if seg != nil {
+		spanID = seg.SpanID()
+	}
+	tid, err := oteltrace.TraceIDFromHex(md.TraceID)
 	if err != nil {
 		return ctx
 	}
@@ -95,7 +102,7 @@ func nrSpanContextHook(ctx context.Context, traceID, spanID string, sampled bool
 		return ctx
 	}
 	var flags oteltrace.TraceFlags
-	if sampled {
+	if txn.IsSampled() {
 		flags = oteltrace.FlagsSampled
 	}
 	sc := oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
@@ -117,8 +124,6 @@ type TracerProvider interface {
 // NewTracerProvider wraps a new SDK trace.TracerProvider so that the tracers it hands out
 // bridge OTel spans to New Relic transactions and segments on the given application.
 func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOption) TracerProvider {
-	// Make segments started with Transaction.StartSegmentCtx visible to the
-	// OTel API as the current span.
 	cfg, ok := app.Config()
 	if !ok {
 		return trace.NewTracerProvider(opts...)
@@ -129,8 +134,6 @@ func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOp
 		return trace.NewTracerProvider(opts...)
 	}
 
-	app.SetSegmentContextHook(nrSpanContextHook)
-	app.SetTransactionContextHook(nrSpanContextHook)
 	return &hybridTracerProvider{
 		app:      app,
 		provider: trace.NewTracerProvider(opts...),
