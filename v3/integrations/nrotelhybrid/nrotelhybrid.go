@@ -13,6 +13,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	"go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/embedded"
@@ -81,11 +82,18 @@ type nrSpan struct {
 
 func (s nrSpan) SpanContext() oteltrace.SpanContext { return s.sc }
 
-// nrSpanContextHook is registered on the application by NewTracerProvider and
-// is invoked by Transaction.StartSegmentCtx or Application.StartTransactionCtx.  If the ids can't be parsed, ctx is
-// returned unchanged.
-func nrSpanContextHook(ctx context.Context, traceID, spanID string, sampled bool) context.Context {
-	tid, err := oteltrace.TraceIDFromHex(traceID)
+// WithOTelContext returns a copy of ctx whose current OTel span carries the New
+// Relic trace and span IDs, so OTel spans started from it are parented to the
+// New Relic transaction or segment.  With a nil seg the transaction's span ID is
+// used; otherwise seg's span ID is used, and seg must have been started on txn.
+// If the IDs are unavailable or invalid, ctx is returned unchanged.
+func WithOTelContext(ctx context.Context, txn *newrelic.Transaction, seg *newrelic.Segment) context.Context {
+	md := txn.GetLinkingMetadata()
+	spanID := md.SpanID
+	if seg != nil {
+		spanID = seg.SpanID()
+	}
+	tid, err := oteltrace.TraceIDFromHex(md.TraceID)
 	if err != nil {
 		return ctx
 	}
@@ -94,7 +102,7 @@ func nrSpanContextHook(ctx context.Context, traceID, spanID string, sampled bool
 		return ctx
 	}
 	var flags oteltrace.TraceFlags
-	if sampled {
+	if txn.IsSampled() {
 		flags = oteltrace.FlagsSampled
 	}
 	sc := oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
@@ -116,8 +124,6 @@ type TracerProvider interface {
 // NewTracerProvider wraps a new SDK trace.TracerProvider so that the tracers it hands out
 // bridge OTel spans to New Relic transactions and segments on the given application.
 func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOption) TracerProvider {
-	// Make segments started with Transaction.StartSegmentCtx visible to the
-	// OTel API as the current span.
 	cfg, ok := app.Config()
 	if !ok {
 		return trace.NewTracerProvider(opts...)
@@ -128,8 +134,6 @@ func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOp
 		return trace.NewTracerProvider(opts...)
 	}
 
-	app.SetSegmentContextHook(nrSpanContextHook)
-	app.SetTransactionContextHook(nrSpanContextHook)
 	return &hybridTracerProvider{
 		app:      app,
 		provider: trace.NewTracerProvider(opts...),
@@ -321,6 +325,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 		p.ReadWriteSpan.End(options...) // end inner OTel span
 		// TODO ADD STATUS AS AGENT ATTRIBUTES.  Do I need to add as fields to segment and transaction?
 		status := p.Status()
+		scope := p.InstrumentationScope()
 
 		switch {
 		case p.txn != nil:
@@ -337,6 +342,12 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				}
 				integrationsupport.AddSpanEventEventToTransaction(p.txn, event.Name, event.Time, otelEventAttributes(event.Attributes))
 			}
+
+			// Add Instrumentation Scope to txn as agent attributes
+			addInstrumentationScopeAttributes(scope, func(k, v string) {
+				integrationsupport.AddAgentAttribute(p.txn, k, v, nil)
+			})
+
 			integrationsupport.AddAgentAttribute(p.txn, newrelic.SpanAttributeStatusCode, status.Code.String(), nil) // what does OTel do here? string or int
 			if status.Code == codes.Error {
 				integrationsupport.AddAgentAttribute(p.txn, newrelic.SpanAttributeStatusDescription, status.Description, nil) // same as above
@@ -359,6 +370,11 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				}
 				integrationsupport.AddSpanEventToSegment(p.seg.seg, event.Name, event.Time, otelEventAttributes(event.Attributes))
 			}
+			// Add Instrumentation Scope to segment as agent attributes
+			addInstrumentationScopeAttributes(scope, func(k, v string) {
+				integrationsupport.AddAgentAttributeToSegment(p.seg.seg, k, v, nil)
+			})
+
 			integrationsupport.AddAgentAttributeToSegment(p.seg.seg, newrelic.SpanAttributeStatusCode, status.Code.String(), nil)
 			if status.Code == codes.Error {
 				integrationsupport.AddAgentAttributeToSegment(p.seg.seg, newrelic.SpanAttributeStatusDescription, status.Description, nil) // same as above
@@ -366,6 +382,19 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			p.seg.seg.End()
 		}
 	})
+}
+
+// addInstrumentationScopeAttributes adds the instrumentation scope name/version
+// (and their legacy otel.library.* aliases) as agent attributes. Empty values are skipped.
+func addInstrumentationScopeAttributes(scope instrumentation.Scope, add func(key, value string)) {
+	if scope.Name != "" {
+		add(AttrOTelScopeName, scope.Name)
+		add(AttrOTelLibraryName, scope.Name)
+	}
+	if scope.Version != "" {
+		add(AttrOTelScopeVersion, scope.Version)
+		add(AttrOTelLibraryVersion, scope.Version)
+	}
 }
 
 // checks events on an OTel span for exceptions.  If they exist, the New Relic Error
