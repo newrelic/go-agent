@@ -228,12 +228,7 @@ func TestCopyConfigReferenceFieldsPresent(t *testing.T) {
 				"Enabled": false,
 				"LogLevel": "INFO",
 				"ServiceName": "",
-				"ServiceNameOverride": false,
-				"Traces": {
-					"Enabled": true,
-					"Exclude": [],
-					"Include": []
-				}
+				"ServiceNameOverride": false
 			},
 			"Profiling": {
 				"BlockRate": 1,
@@ -487,12 +482,7 @@ func TestCopyConfigReferenceFieldsAbsent(t *testing.T) {
 				"Enabled": false,
 				"LogLevel": "INFO",
 				"ServiceName": "",
-				"ServiceNameOverride": false,
-				"Traces": {
-					"Enabled": true,
-					"Exclude": [],
-					"Include": []
-				}
+				"ServiceNameOverride": false
 			},
 			"Profiling": {
 				"BlockRate": 1,
