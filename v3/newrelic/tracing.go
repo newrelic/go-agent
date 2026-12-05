@@ -311,6 +311,9 @@ type segmentFrame struct {
 	spanID          string
 	agentAttributes spanAttributeMap
 	userAttributes  spanAttributeMap
+	spanLinks       []LinkedSpan
+	spanEvents      []SpanEventEvent
+	otelSpanID      string
 }
 
 type segmentEnd struct {
@@ -323,6 +326,9 @@ type segmentEnd struct {
 	threadID        uint64
 	agentAttributes spanAttributeMap
 	userAttributes  spanAttributeMap
+	spanLinks       []LinkedSpan
+	spanEvents      []SpanEventEvent
+	otelSpanID      string
 }
 
 func (end segmentEnd) spanEvent() *spanEvent {
@@ -336,6 +342,9 @@ func (end segmentEnd) spanEvent() *spanEvent {
 		Duration:        end.duration,
 		AgentAttributes: end.agentAttributes,
 		UserAttributes:  end.userAttributes,
+		SpanLinks:       end.spanLinks,
+		SpanEventEvents: end.spanEvents,
+		otelSpanID:      end.otelSpanID,
 		IsEntrypoint:    false,
 	}
 }
@@ -376,6 +385,36 @@ func (thread *tracingThread) AddAgentSpanAttribute(key string, val string) {
 	}
 }
 
+// frameAt returns the stack frame of the segment identified by st, or an error
+// if st is malformed or the segment is no longer on the stack.
+func (thread *tracingThread) frameAt(st SegmentStartTime) (*segmentFrame, error) {
+	s := st.start
+	if s.Stamp == 0 || s.Depth < 0 {
+		return nil, errMalformedSegment
+	}
+	if s.Depth >= len(thread.stack) {
+		return nil, errSegmentOrder
+	}
+	frame := &thread.stack[s.Depth]
+	// The stamp ensures the frame at this depth is still the same segment and
+	// was not ended and replaced by another one.
+	if frame.Stamp != s.Stamp {
+		return nil, errSegmentOrder
+	}
+	return frame, nil
+}
+
+// AddAgentSpanAttributeAt adds an agent attribute to the span identified by
+// startTime rather than the top of the stack.
+func (thread *tracingThread) AddAgentSpanAttributeAt(key, val string, otherVal interface{}, startTime SegmentStartTime) error {
+	frame, err := thread.frameAt(startTime)
+	if err != nil {
+		return err
+	}
+	frame.agentAttributes.addString(key, val)
+	return nil
+}
+
 // AddUserSpanAttribute allows custom attributes to be added to spans.
 func (thread *tracingThread) AddUserSpanAttribute(key string, val any) {
 	if len(thread.stack) > 0 {
@@ -396,6 +435,43 @@ func (thread *tracingThread) RemoveErrorSpanAttribute(key string) {
 		return
 	}
 	delete(thread.stack[stackLen-1].agentAttributes, key)
+}
+
+// AddLinkToSegment adds a span link to the frame identified by st rather than
+// the top of the stack. start is the start time recorded on the link.
+func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time.Time, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
+	}
+	frame.spanLinks = append(frame.spanLinks, LinkedSpan{
+		spanID:    spanID,
+		traceID:   traceID,
+		startTime: start,
+	})
+	return nil
+}
+
+func (thread *tracingThread) AddSpanEventToSegment(name string, start time.Time, attrs SpanEventAttributes, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
+	}
+	frame.spanEvents = append(frame.spanEvents, SpanEventEvent{
+		name:       name,
+		startTime:  start,
+		attributes: attrs,
+	})
+	return nil
+}
+
+func (thread *tracingThread) AddOTelSpanIDToSegment(otelSpanID string, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
+	}
+	frame.otelSpanID = otelSpanID
+	return nil
 }
 
 // startSegment begins a segment.
@@ -471,6 +547,9 @@ func endSegment(t *txnData, thread *tracingThread, start segmentStartTime, now t
 		start:           frame.segmentTime,
 		agentAttributes: frame.agentAttributes,
 		userAttributes:  frame.userAttributes,
+		spanLinks:       frame.spanLinks,
+		spanEvents:      frame.spanEvents,
+		otelSpanID:      frame.otelSpanID,
 	}
 	if s.stop.Time.After(s.start.Time) {
 		s.duration = s.stop.Time.Sub(s.start.Time)
@@ -512,7 +591,7 @@ func endSegment(t *txnData, thread *tracingThread, start segmentStartTime, now t
 }
 
 // endBasicSegment ends a basic segment.
-func endBasicSegment(t *txnData, thread *tracingThread, start segmentStartTime, now time.Time, name string, links []LinkedSpan, spanEventEvents []SpanEventEvent, otelSpanID string) error {
+func endBasicSegment(t *txnData, thread *tracingThread, start segmentStartTime, now time.Time, name string) error {
 	end, err := endSegment(t, thread, start, now)
 	if err != nil {
 		return err
@@ -539,9 +618,6 @@ func endBasicSegment(t *txnData, thread *tracingThread, start segmentStartTime, 
 	if evt := end.spanEvent(); evt != nil {
 		evt.Name = customSegmentMetric(name)
 		evt.Category = spanCategoryGeneric
-		evt.SpanLinks = links
-		evt.SpanEventEvents = spanEventEvents
-		evt.otelSpanID = otelSpanID
 		t.saveSpanEvent(evt)
 	}
 
@@ -550,20 +626,17 @@ func endBasicSegment(t *txnData, thread *tracingThread, start segmentStartTime, 
 
 // endExternalParams contains the parameters for endExternalSegment.
 type endExternalParams struct {
-	TxnData         *txnData
-	Thread          *tracingThread
-	Start           segmentStartTime
-	Now             time.Time
-	Logger          logger.Logger
-	Response        *http.Response
-	URL             *url.URL
-	Host            string
-	Library         string
-	Method          string
-	StatusCode      *int
-	Links           []LinkedSpan
-	SpanEventEvents []SpanEventEvent
-	otelSpanID      string
+	TxnData    *txnData
+	Thread     *tracingThread
+	Start      segmentStartTime
+	Now        time.Time
+	Logger     logger.Logger
+	Response   *http.Response
+	URL        *url.URL
+	Host       string
+	Library    string
+	Method     string
+	StatusCode *int
 }
 
 // endExternalSegment ends an external segment.
@@ -653,9 +726,6 @@ func endExternalSegment(p endExternalParams) error {
 		} else if p.Response != nil {
 			evt.AgentAttributes.addInt(SpanAttributeHTTPStatusCode, p.Response.StatusCode)
 		}
-		evt.SpanLinks = p.Links
-		evt.SpanEventEvents = p.SpanEventEvents
-		evt.otelSpanID = p.otelSpanID
 		t.saveSpanEvent(evt)
 	}
 
@@ -673,9 +743,6 @@ type endMessageParams struct {
 	Library         string
 	DestinationType string
 	DestinationTemp bool
-	Links           []LinkedSpan
-	SpanEventEvents []SpanEventEvent
-	otelSpanID      string
 }
 
 // endMessageSegment ends an external segment.
@@ -715,9 +782,6 @@ func endMessageSegment(p endMessageParams) error {
 	if evt := end.spanEvent(); evt != nil {
 		evt.Name = key.Name()
 		evt.Category = spanCategoryGeneric
-		evt.SpanLinks = p.Links
-		evt.SpanEventEvents = p.SpanEventEvents
-		evt.otelSpanID = p.otelSpanID
 		t.saveSpanEvent(evt)
 	}
 
@@ -739,9 +803,6 @@ type endDatastoreParams struct {
 	PortPathOrID       string
 	Database           string
 	ThisHost           string
-	Links              []LinkedSpan
-	SpanEventEvents    []SpanEventEvent
-	otelSpanID         string
 }
 
 const (
@@ -874,9 +935,6 @@ func endDatastoreSegment(p endDatastoreParams) error {
 		evt.AgentAttributes.addString(SpanAttributePeerAddress, datastoreSpanAddress(p.Host, p.PortPathOrID))
 		evt.AgentAttributes.addString(SpanAttributePeerHostname, p.Host)
 		evt.AgentAttributes.addString(SpanAttributeDBCollection, p.Collection)
-		evt.SpanLinks = p.Links
-		evt.SpanEventEvents = p.SpanEventEvents
-		evt.otelSpanID = p.otelSpanID
 		p.TxnData.saveSpanEvent(evt)
 	}
 

@@ -192,16 +192,16 @@ func TestLostChildren(t *testing.T) {
 
 	alpha := startSegment(txndata, thread, start.Add(1*time.Second))
 	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
-	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1", nil, nil, "")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
 	startSegment(txndata, thread, start.Add(4*time.Second))
 	t2 := startSegment(txndata, thread, start.Add(5*time.Second))
-	endBasicSegment(txndata, thread, t2, start.Add(6*time.Second), "t2", nil, nil, "")
+	endBasicSegment(txndata, thread, t2, start.Add(6*time.Second), "t2")
 	startSegment(txndata, thread, start.Add(7*time.Second))
 	t3 := startSegment(txndata, thread, start.Add(8*time.Second))
-	endBasicSegment(txndata, thread, t3, start.Add(9*time.Second), "t3", nil, nil, "")
+	endBasicSegment(txndata, thread, t3, start.Add(9*time.Second), "t3")
 	t4 := startSegment(txndata, thread, start.Add(10*time.Second))
-	endBasicSegment(txndata, thread, t4, start.Add(11*time.Second), "t4", nil, nil, "")
-	endBasicSegment(txndata, thread, alpha, start.Add(12*time.Second), "alpha", nil, nil, "")
+	endBasicSegment(txndata, thread, t4, start.Add(11*time.Second), "t4")
+	endBasicSegment(txndata, thread, alpha, start.Add(12*time.Second), "alpha")
 
 	metrics := newMetricTable(100, time.Now())
 	txndata.FinalName = "WebTransaction/Go/zip"
@@ -232,15 +232,15 @@ func TestLostChildrenRoot(t *testing.T) {
 	thread := &tracingThread{}
 
 	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
-	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1", nil, nil, "")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
 	startSegment(txndata, thread, start.Add(4*time.Second))
 	t2 := startSegment(txndata, thread, start.Add(5*time.Second))
-	endBasicSegment(txndata, thread, t2, start.Add(6*time.Second), "t2", nil, nil, "")
+	endBasicSegment(txndata, thread, t2, start.Add(6*time.Second), "t2")
 	startSegment(txndata, thread, start.Add(7*time.Second))
 	t3 := startSegment(txndata, thread, start.Add(8*time.Second))
-	endBasicSegment(txndata, thread, t3, start.Add(9*time.Second), "t3", nil, nil, "")
+	endBasicSegment(txndata, thread, t3, start.Add(9*time.Second), "t3")
 	t4 := startSegment(txndata, thread, start.Add(10*time.Second))
-	endBasicSegment(txndata, thread, t4, start.Add(11*time.Second), "t4", nil, nil, "")
+	endBasicSegment(txndata, thread, t4, start.Add(11*time.Second), "t4")
 
 	if thread.TotalTime() != 9*time.Second {
 		t.Error(thread.TotalTime())
@@ -277,6 +277,207 @@ func TestNilSpanEvent(t *testing.T) {
 	// A segment without a SpanId does not create a spanEvent.
 	if evt := end.spanEvent(); evt != nil {
 		t.Error(evt)
+	}
+}
+
+func TestSpanLinkEventDepth(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+
+	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanLinks) != 0 {
+		t.Fatalf("Expected 0 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+
+	if len(txndata.SpanEvents[1].SpanLinks) != 1 {
+		t.Fatalf("Expected 1 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+}
+
+func TestSpanLinkEventStaleSegment(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+
+	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t2})
+	if err != errSegmentOrder {
+		t.Errorf("wanted errSegmentOrder got %v", err)
+	}
+	err = endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanLinks) != 0 {
+		t.Fatalf("Expected 0 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+
+	if len(txndata.SpanEvents[1].SpanLinks) != 0 {
+		t.Fatalf("Expected 0 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanLinks))
+	}
+}
+
+func TestOTelSpanIDDepth(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+
+	// Set the ID on the outer segment while the inner one is still open.
+	err := thread.AddOTelSpanIDToSegment("otelspanid", SegmentStartTime{start: t1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+	endBasicSegment(txndata, thread, t1, start.Add(6*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if id := txndata.SpanEvents[0].otelSpanID; id != "" {
+		t.Fatalf("Expected no otelSpanID on inner segment, got %q", id)
+	}
+
+	if id := txndata.SpanEvents[1].otelSpanID; id != "otelspanid" {
+		t.Fatalf("Expected otelSpanID %q on outer segment, got %q", "otelspanid", id)
+	}
+}
+
+func TestOTelSpanIDStaleSegment(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+
+	// t2 has ended, so its frame is gone and the ID must be rejected.
+	err := thread.AddOTelSpanIDToSegment("otelspanid", SegmentStartTime{start: t2})
+	if err != errSegmentOrder {
+		t.Errorf("wanted errSegmentOrder got %v", err)
+	}
+	endBasicSegment(txndata, thread, t1, start.Add(6*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if id := txndata.SpanEvents[0].otelSpanID; id != "" {
+		t.Fatalf("Expected no otelSpanID on inner segment, got %q", id)
+	}
+
+	if id := txndata.SpanEvents[1].otelSpanID; id != "" {
+		t.Fatalf("Expected no otelSpanID on outer segment, got %q", id)
+	}
+}
+
+type fakeEventAttributes []struct {
+	Key   string
+	Value string
+}
+
+func (a fakeEventAttributes) WriteAttributes(write func(key string, val any)) {}
+
+func TestSpanEventEventDepth(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+
+	err := thread.AddSpanEventToSegment("spaneventevent", start, fakeEventAttributes{}, SegmentStartTime{start: t2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanEventEvents) != 1 {
+		t.Fatalf("Expected 1 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
+	}
+
+	if len(txndata.SpanEvents[1].SpanEventEvents) != 0 {
+		t.Fatalf("Expected 0 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
+	}
+}
+
+func TestSpanEventEventStaleSegment(t *testing.T) {
+	start := time.Date(2014, time.November, 28, 1, 1, 0, 0, time.UTC)
+	txndata := &txnData{
+		TraceIDGenerator:        internal.NewTraceIDGenerator(12345),
+		ShouldCollectSpanEvents: trueFunc,
+		ShouldCreateSpanGUID:    trueFunc,
+	}
+	thread := &tracingThread{}
+
+	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
+	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
+	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
+
+	err := thread.AddSpanEventToSegment("spaneventevent", start, fakeEventAttributes{}, SegmentStartTime{start: t2})
+	if err != errSegmentOrder {
+		t.Errorf("wanted errSegmentOrder got %v", err)
+	}
+	err = endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
+
+	if len(txndata.SpanEvents) != 2 {
+		t.Fatalf("Expected 2 Span events got %d", len(txndata.SpanEvents))
+	}
+
+	if len(txndata.SpanEvents[0].SpanEventEvents) != 0 {
+		t.Fatalf("Expected 0 SpanLink on inner segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
+	}
+
+	if len(txndata.SpanEvents[1].SpanEventEvents) != 0 {
+		t.Fatalf("Expected 0 SpanLink on outer segment, got %d", len(txndata.SpanEvents[0].SpanEventEvents))
 	}
 }
 
@@ -365,14 +566,14 @@ func TestSegmentBasic(t *testing.T) {
 
 	t1 := startSegment(txndata, thread, start.Add(1*time.Second))
 	t2 := startSegment(txndata, thread, start.Add(2*time.Second))
-	endBasicSegment(txndata, thread, t2, start.Add(3*time.Second), "t2", nil, nil, "")
-	endBasicSegment(txndata, thread, t1, start.Add(4*time.Second), "t1", nil, nil, "")
+	endBasicSegment(txndata, thread, t2, start.Add(3*time.Second), "t2")
+	endBasicSegment(txndata, thread, t1, start.Add(4*time.Second), "t1")
 	t3 := startSegment(txndata, thread, start.Add(5*time.Second))
 	t4 := startSegment(txndata, thread, start.Add(6*time.Second))
-	endBasicSegment(txndata, thread, t3, start.Add(7*time.Second), "t3", nil, nil, "")
-	endBasicSegment(txndata, thread, t4, start.Add(8*time.Second), "out-of-order", nil, nil, "")
+	endBasicSegment(txndata, thread, t3, start.Add(7*time.Second), "t3")
+	endBasicSegment(txndata, thread, t4, start.Add(8*time.Second), "out-of-order")
 	t5 := startSegment(txndata, thread, start.Add(9*time.Second))
-	endBasicSegment(txndata, thread, t5, start.Add(10*time.Second), "t1", nil, nil, "")
+	endBasicSegment(txndata, thread, t5, start.Add(10*time.Second), "t1")
 
 	metrics := newMetricTable(100, time.Now())
 	txndata.FinalName = "WebTransaction/Go/zip"
@@ -649,7 +850,7 @@ func TestGenericSpanEventCreation(t *testing.T) {
 	thread := &tracingThread{}
 
 	t1 := startSegment(txndata, thread, start.Add(1*time.Second))
-	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1", nil, nil, "")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
 
 	// Since a basic segment has just ended, there should be exactly one generic span event in txndata.SpanEvents[]
 	if 1 != len(txndata.SpanEvents) {
@@ -672,7 +873,7 @@ func TestSpanEventNotCollected(t *testing.T) {
 	thread := &tracingThread{}
 
 	t1 := startSegment(txndata, thread, start.Add(1*time.Second))
-	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1", nil, nil, "")
+	endBasicSegment(txndata, thread, t1, start.Add(3*time.Second), "t1")
 
 	if 0 != len(txndata.SpanEvents) {
 		t.Error(txndata.SpanEvents)
@@ -1146,6 +1347,93 @@ func Test_spanAttributeMap_addString(t *testing.T) {
 				t.Errorf("addString() sets m[%v] = %v, want: nil", tt.key, got)
 			}
 			delete(m, tt.key) // clean up key after to prevent testing old cases
+		})
+	}
+}
+
+func Test_tracingThread_frameAt(t *testing.T) {
+	frame := func(stamp segmentStamp) segmentFrame {
+		return segmentFrame{segmentTime: segmentTime{Stamp: stamp}}
+	}
+	tests := []struct {
+		name  string
+		stack []segmentFrame
+		// Named input parameters for target function.
+		st SegmentStartTime
+		// wantErr is the exact error expected, or nil on success.
+		wantErr error
+		// wantIdx is the index into stack of the frame expected on success.
+		wantIdx int
+	}{
+		{
+			name:    "zero stamp returns malformed segment",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 0, Depth: 1}},
+			wantErr: errMalformedSegment,
+		},
+		{
+			name:    "zero stamp and zero depth returns malformed segment",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 0, Depth: 0}},
+			wantErr: errMalformedSegment,
+		},
+		{
+			name:    "negative depth returns malformed segment",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 1, Depth: -1}},
+			wantErr: errMalformedSegment,
+		},
+		{
+			name:    "empty stack returns segment order error",
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 1, Depth: 0}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "depth past the end of the stack returns segment order error",
+			stack:   []segmentFrame{frame(1), frame(2)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 3}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "depth equal to the stack length returns segment order error",
+			stack:   []segmentFrame{frame(1), frame(2)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 2}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "stale stamp returns segment order error",
+			stack:   []segmentFrame{frame(7)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 0}},
+			wantErr: errSegmentOrder,
+		},
+		{
+			name:    "matching stamp and depth returns the frame",
+			stack:   []segmentFrame{frame(4), frame(5)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 5, Depth: 1}},
+			wantIdx: 1,
+		},
+		{
+			name:    "outer frame is found while an inner frame is open",
+			stack:   []segmentFrame{frame(4), frame(5)},
+			st:      SegmentStartTime{start: segmentStartTime{Stamp: 4, Depth: 0}},
+			wantIdx: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			thread := newTracingThread(&txnData{})
+			thread.stack = tt.stack
+			got, gotErr := thread.frameAt(tt.st)
+			if gotErr != tt.wantErr {
+				t.Fatalf("frameAt() error = %v, want %v", gotErr, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				if got != nil {
+					t.Errorf("frameAt() = %v, want nil on error", got)
+				}
+				return
+			}
+			// The frame must be the one in the stack, not a copy, so writes land on it.
+			if want := &thread.stack[tt.wantIdx]; got != want {
+				t.Errorf("frameAt() = %p, want %p (stack[%d])", got, want, tt.wantIdx)
+			}
 		})
 	}
 }

@@ -6,6 +6,7 @@ package integrationsupport
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/newrelic/go-agent/v3/internal"
 	newrelic "github.com/newrelic/go-agent/v3/newrelic"
@@ -100,4 +101,77 @@ func TestConcurrentCalls(t *testing.T) {
 	wg.Add(1)
 	go addAttr()
 	wg.Wait()
+}
+
+type testSpanEventAttributes struct{}
+
+func (testSpanEventAttributes) WriteAttributes(write func(key string, val any)) {
+	write("key", "val")
+}
+
+type unsupportedSegment struct{}
+
+func (unsupportedSegment) End() {}
+
+// segmentCases returns one started segment of each type the hooks support.
+func segmentCases(txn *newrelic.Transaction) map[string]nrSegment {
+	return map[string]nrSegment{
+		"Segment": &newrelic.Segment{
+			StartTime: txn.StartSegmentNow(),
+			Name:      "segment",
+		},
+		"DatastoreSegment": &newrelic.DatastoreSegment{
+			StartTime:  txn.StartSegmentNow(),
+			Product:    newrelic.DatastorePostgres,
+			Collection: "table",
+			Operation:  "SELECT",
+		},
+		"ExternalSegment": &newrelic.ExternalSegment{
+			StartTime: txn.StartSegmentNow(),
+			URL:       "http://example.com",
+		},
+		"MessageProducerSegment": &newrelic.MessageProducerSegment{
+			StartTime:       txn.StartSegmentNow(),
+			Library:         "lib",
+			DestinationType: newrelic.MessageQueue,
+			DestinationName: "queue",
+		},
+	}
+}
+
+func TestSegmentHooksReachSpan(t *testing.T) {
+	for _, name := range []string{"Segment", "DatastoreSegment", "ExternalSegment", "MessageProducerSegment"} {
+		name := name
+		t.Run(name, func(t *testing.T) {
+			app := testApp(t)
+			txn := app.StartTransaction("hello")
+			seg := segmentCases(txn)[name]
+
+			now := time.Now()
+			AddLinkToSegment(seg, "linkedspan", "linkedtrace", now)
+			AddSpanEventToSegment(seg, "eventname", now, testSpanEventAttributes{})
+			AddOTelSpanIDToSegment(seg, "otelspanid")
+			AddAgentAttributeToSegment(seg, newrelic.SpanAttributeStatusCode, "OK", nil)
+			seg.End()
+			txn.End()
+
+			expect := app.Private.(internal.Expect)
+			expect.ExpectSpanLinksAndSpanEventsPartial(t, []internal.WantEvent{{
+				Intrinsics: map[string]interface{}{
+					"type":          "SpanLink",
+					"linkedSpanId":  "linkedspan",
+					"linkedTraceId": "linkedtrace",
+				},
+			}}, "SpanLink")
+			expect.ExpectSpanLinksAndSpanEventsPartial(t, []internal.WantEvent{{
+				Intrinsics: map[string]interface{}{
+					"type": "SpanEvent",
+					"name": "eventname",
+				},
+				UserAttributes: map[string]interface{}{
+					"key": "val",
+				},
+			}}, "SpanEvent")
+		})
+	}
 }
