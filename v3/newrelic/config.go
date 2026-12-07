@@ -18,7 +18,119 @@ import (
 	"github.com/newrelic/go-agent/v3/internal/logger"
 	"github.com/newrelic/go-agent/v3/internal/sysinfo"
 	"github.com/newrelic/go-agent/v3/internal/utilization"
+	otellogsdk "go.opentelemetry.io/otel/log"
 )
+
+// OpenTelemetry log severity levels use the following enum type.
+// The internal byte values assigned here are arbitrary and are not
+// intended to map to the OpenTelemetry severity numbers; they are only
+// used to provide an underlying type to define the enum efficiently. The Otel
+// API uses integer constants for these and some string values that are computed
+// to represent them, so it makes sense to use these on our side.
+//
+// This is arranged so OtelLogLevelInfo is the zero value for the data type,
+// because the Otel spec defines this as the default logging level.
+type OtelLogLevelType byte
+
+const (
+	OtelLogLevelInfo OtelLogLevelType = iota
+	OtelLogLevelTrace
+	OtelLogLevelDebug
+	OtelLogLevelWarn
+	OtelLogLevelError
+	OtelLogLevelFatal
+	OtelLogLevelUndefined
+)
+
+// OtelLogLevelFromName creates and returns a new OtelLogLevelType value
+// from the named severity. If the name isn't recognized, it returns the
+// type for an undefined severity type and false as the second value.
+func OtelLogLevelFromName(severity string) (OtelLogLevelType, bool) {
+	ll := OtelLogLevelUndefined
+	isValid := ll.FromString(severity)
+	return ll, isValid
+}
+
+// FromString sets the value of an Otel logging level enum based on
+// the given severity name, if possible. If the name is not valid,
+// no change is made to the enum's value and the return value
+// is false.
+func (l *OtelLogLevelType) FromString(severity string) bool {
+	for _, s := range []struct {
+		level OtelLogLevelType
+		name  string
+	}{
+		{OtelLogLevelInfo, "info"},
+		{OtelLogLevelTrace, "trace"},
+		{OtelLogLevelDebug, "debug"},
+		{OtelLogLevelWarn, "warn"},
+		{OtelLogLevelError, "error"},
+		{OtelLogLevelFatal, "fatal"},
+		{OtelLogLevelUndefined, "undefined"},
+	} {
+		if strings.EqualFold(severity, s.name) {
+			*l = s.level
+			return true
+		}
+	}
+	return false
+}
+
+// String() returns the name of the log severity level.
+func (l OtelLogLevelType) String() string {
+	switch l {
+	case OtelLogLevelInfo:
+		return "INFO"
+	case OtelLogLevelTrace:
+		return "TRACE"
+	case OtelLogLevelDebug:
+		return "DEBUG"
+	case OtelLogLevelWarn:
+		return "WARN"
+	case OtelLogLevelError:
+		return "ERROR"
+	case OtelLogLevelFatal:
+		return "FATAL"
+	default:
+		return "UNDEFINED"
+	}
+}
+
+// OtelSeverity returns the equivalent minimum Otel SDK severity code value for
+// this severity level.
+func (l OtelLogLevelType) OtelSeverity() otellogsdk.Severity {
+	switch l {
+	case OtelLogLevelInfo:
+		return otellogsdk.SeverityInfo
+	case OtelLogLevelTrace:
+		return otellogsdk.SeverityTrace
+	case OtelLogLevelDebug:
+		return otellogsdk.SeverityDebug
+	case OtelLogLevelWarn:
+		return otellogsdk.SeverityWarn
+	case OtelLogLevelError:
+		return otellogsdk.SeverityError
+	case OtelLogLevelFatal:
+		return otellogsdk.SeverityFatal
+	}
+	return otellogsdk.SeverityUndefined
+}
+
+func (l OtelLogLevelType) MarshalJSON() ([]byte, error) {
+	return json.Marshal(l.String())
+}
+
+func (l *OtelLogLevelType) UnmarshalJSON(data []byte) error {
+	var t string
+
+	if err := json.Unmarshal(data, &t); err != nil {
+		return err
+	}
+	if !l.FromString(t) {
+		return fmt.Errorf("invalid log severity code \"%s\"", t)
+	}
+	return nil
+}
 
 // The type of profiling data to measure and report out, as an internal type.
 // These may be combined via | operators, or the constant ProfilingTypeAll may be
@@ -350,13 +462,23 @@ type Config struct {
 
 	// AIMonitoring controls the behavior of AI monitoring features.
 	AIMonitoring struct {
-		Enabled bool
+		enabledFromSSC bool // true when Enabled was set by the connect reply (SSC)
+		// collectAIEnabled mirrors collect_ai from the connect reply. It defaults
+		// to true; when false it overrides every other AI Monitoring setting.
+		collectAIEnabled bool
+
+		// DEPRECATED 09/2026 in favor of AIMonitoring.BasicTelemetry.Enabled
+		Enabled *bool // can be unset
+		// Indicates whethher baseline LLM instrumentation will be registered.
+		BasicTelemetry struct {
+			Enabled bool
+		}
 		// Indicates whether streams will be instrumented
 		Streaming struct {
 			Enabled bool
 		}
 		RecordContent struct {
-			Enabled bool
+			Enabled *bool // can be unset
 		}
 	}
 	// CrossApplicationTracer controls behavior relating to cross application
@@ -633,6 +755,43 @@ type Config struct {
 
 	// Security is used to post security configuration on UI.
 	Security interface{} `json:"Security,omitempty"`
+
+	// OpenTelemetry configures OTEL compatibility modes and features.
+	OpenTelemetry struct {
+		// Enabled controls the agent's OpenTelemetry compatibility mode. If true,
+		// we look for OTEL_* configuration variables in the environment (IFF we also
+		// are configured to scan the environment for configuration variables at all)
+		// and enables the other Otel SDK integration features.
+		Enabled bool
+		// AllowSDKDisable allows the Otel SDK to disable our functionality via the
+		// OTEL_SDK_DISABLED variable
+		AllowSDKDisable bool
+		// Loglevel sets the severity level for Otel log events we are accepting
+		// from the Otel SDK.
+		LogLevel OtelLogLevelType
+		// ServiceName sets the application name, overriding our own setting of the
+		// appliction name (as configured by the Otel SDK settings), but only if
+		// ServiceNameOverride is also true.
+		ServiceName string
+		// ServiceNameOverride allows ServiceName to override the native NR agent's
+		// application name setting when it's discovered and configured (although
+		// note that if ConfigAppName is executed later in the configuration sequence
+		// than the Otel configuration and/or environment variable configuration which
+		// did this, IT will have the final word).
+		ServiceNameOverride bool
+		Traces              struct {
+			// Enabled controls whether the Trace API sends traces to New Relic.
+			Enabled bool
+			// Include is a comma-delimited list of OTel Tracers represented as a string.
+			// For instance: "TracerName1,TracerName2". These tracers will have their traces
+			// sent to New Relic.
+			Include []string
+			// Exclude is a comma-delimited list of OTel Tracers represented as a string.
+			// For instance: "TracerName1,TracerName2". These tracers will have their traces
+			// excluded from being sent to New Relic.
+			Exclude []string
+		}
+	}
 }
 
 // CodeLevelMetricsScope is a bit-encoded value. Each such value describes
@@ -876,11 +1035,18 @@ func defaultConfig() Config {
 	c.Heroku.UseDynoNames = true
 	c.Heroku.DynoNamePrefixesToShorten = []string{"scheduler", "run"}
 
-	c.AIMonitoring.Enabled = false
+	c.AIMonitoring.Enabled = nil
+	c.AIMonitoring.collectAIEnabled = true
+	c.AIMonitoring.BasicTelemetry.Enabled = true // on by default
 	c.AIMonitoring.Streaming.Enabled = true
-	c.AIMonitoring.RecordContent.Enabled = true
+	c.AIMonitoring.RecordContent.Enabled = nil
 	c.InfiniteTracing.TraceObserver.Port = 443
 	c.InfiniteTracing.SpanEvents.QueueSize = 10000
+
+	c.OpenTelemetry.Enabled = false
+	c.OpenTelemetry.Traces.Enabled = true
+	c.OpenTelemetry.Traces.Include = []string{}
+	c.OpenTelemetry.Traces.Exclude = []string{}
 
 	// Code Level Metrics
 	c.CodeLevelMetrics.Enabled = true
@@ -963,6 +1129,41 @@ func (c Config) validateTraceObserverConfig() (*observerURL, error) {
 		host:   fmt.Sprintf("%s:%d", configHost, c.InfiniteTracing.TraceObserver.Port),
 		secure: configHost != localTestingHost,
 	}, nil
+}
+
+func (c *Config) AIMDataCollection() (collectData bool, recordContent bool) {
+	aimCfg := c.AIMonitoring
+	// collect_ai=false (account level) and High Security Mode override every
+	// other setting.
+	if !aimCfg.collectAIEnabled || c.HighSecurity {
+		return false, false
+	}
+	// default ai_monitoring.enabled is unset by default
+	if aimCfg.Enabled == nil {
+		if !aimCfg.BasicTelemetry.Enabled {
+			return false, false
+		}
+		if aimCfg.RecordContent.Enabled == nil {
+			return true, false
+		}
+		if !*aimCfg.RecordContent.Enabled {
+			return true, false
+		}
+		return true, true
+	}
+	// if ai_monitoring.enabled is set
+	if *aimCfg.Enabled {
+		if aimCfg.RecordContent.Enabled == nil {
+			// if SSC overrides this
+			if aimCfg.enabledFromSSC {
+				return true, false
+			}
+			return true, true
+		}
+		return true, *aimCfg.RecordContent.Enabled
+	}
+	// disabled means we don't collect data or record content
+	return false, false
 }
 
 // maxTxnEvents returns the configured maximum number of Transaction Events if it
@@ -1122,6 +1323,9 @@ func (s settings) MarshalJSON() ([]byte, error) {
 	if c.BrowserMonitoring.Enabled {
 		fields[`browser_monitoring.loader`] = "rum"
 	}
+
+	// AI Monitoring support
+	fields[`ai_monitoring.enabled`] = c.AIMonitoring.Enabled
 
 	// Protect privacy for restricted fields
 	if clmConfig, ok := fields["CodeLevelMetrics"]; ok {

@@ -4,10 +4,18 @@ updates:
     # Disable version updates for gomod dependencies, security updates don't use this configuration
     # See: https://docs.github.com/en/code-security/dependabot/dependabot-security-updates/configuring-dependabot-security-updates
     open-pull-requests-limit: 0
-    directory: "../v3"
+    directory: "/v3"
+    target-branch: "develop"
     schedule:
       interval: "daily"
     commit-message:
       prefix: "security"
       prefix-development: "chore"
+      include: "scope"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore"
       include: "scope"

@@ -61,7 +61,24 @@ const logFlags = log.Ldate | log.Ltime | log.Lmicroseconds
 
 var (
 	logPid = fmt.Sprintf("(%d) ", os.Getpid())
+
+	// Alphanumerics are matched (not just hex) so region-prefixed keys such as
+	// "eu01xx..." are covered. Both key=value and JSON "license_key":"value"
+	// forms are handled.
+	licensePrefix = `(license_key(?:\\?"\s*:\s*\\?"|=))`
+	licenseKeyRe  = regexp.MustCompile(licensePrefix + `[a-zA-Z0-9.]*`)
+	// licenseKeyDebugRe captures the first 10 characters of the key.
+	licenseKeyDebugRe = regexp.MustCompile(licensePrefix + `([a-zA-Z0-9.]{0,10})[a-zA-Z0-9.]*`)
 )
+
+// redactLicenseKeys scrubs license keys from s. In debug mode the first 10
+// characters of each key are kept; otherwise the whole key is redacted.
+func redactLicenseKeys(debug bool, s string) string {
+	if debug {
+		return licenseKeyDebugRe.ReplaceAllString(s, "${1}${2}[redacted]")
+	}
+	return licenseKeyRe.ReplaceAllString(s, "${1}[redacted]")
+}
 
 func (f *logFile) fire(level, msg string, ctx map[string]interface{}) {
 	js, err := json.Marshal(struct {
@@ -74,10 +91,9 @@ func (f *logFile) fire(level, msg string, ctx map[string]interface{}) {
 		ctx,
 	})
 	if err == nil {
-		// scrub license keys from any portion of the log message
-		re := regexp.MustCompile(`license_key=[a-fA-F0-9.]+`)
-		sanitized := re.ReplaceAllLiteralString(string(js), "license_key=[redacted]")
-		f.l.Print(sanitized)
+		// scrub license keys from any portion of the log message,
+		// keeping only the first 10 characters if debug otherwise redact all
+		f.l.Print(redactLicenseKeys(f.doDebug, string(js)))
 	} else {
 		redactedMap := make(map[string]any, len(ctx))
 		for k, v := range ctx {
@@ -97,9 +113,7 @@ func (f *logFile) fire(level, msg string, ctx map[string]interface{}) {
 			redactedMap,
 		})
 		if err == nil {
-			re := regexp.MustCompile(`license_key=[a-fA-F0-9.]+`)
-			sanitized := re.ReplaceAllLiteralString(string(js), "license_key=[redacted]")
-			f.l.Print(sanitized)
+			f.l.Print(redactLicenseKeys(f.doDebug, string(js)))
 		} else {
 			f.l.Printf("unable to marshal log entry")
 			// error value removed from message to avoid possibility of sensitive
