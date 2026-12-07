@@ -13,18 +13,16 @@ import (
 // beginning of a segment.  A segment with a zero-valued SegmentStartTime may
 // safely be ended.
 type SegmentStartTime struct {
-	start  segmentStartTime
-	thread *thread
+	Private any // access SegmentStartTime via private methods
+	start   segmentStartTime
+	thread  *thread
 }
 
 // Segment is used to instrument functions, methods, and blocks of code.  The
 // easiest way use Segment is the Transaction.StartSegment method.
 type Segment struct {
-	StartTime       SegmentStartTime
-	Name            string
-	Links           []LinkedSpan
-	SpanEventEvents []SpanEventEvent
-	otelSpanID      string // origin span ID if created from OTEL span
+	StartTime SegmentStartTime
+	Name      string
 }
 
 // LinkedSpan references another segment (possibly from an external source like OTEL)
@@ -100,68 +98,8 @@ func (se *SpanEventEvent) WriteJSON(buf *bytes.Buffer, e *spanEvent) {
 	buf.WriteByte(']')
 }
 
-func (s *DatastoreSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *DatastoreSegment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
-func (s *DatastoreSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
-}
-func (s *Segment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *Segment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
-func (s *Segment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
-}
 func (s *Segment) SpanID() string {
 	return s.StartTime.thread.segmentSpanID(s.StartTime.start)
-}
-func (s *ExternalSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *ExternalSegment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
-func (s *ExternalSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
-}
-func (s *MessageProducerSegment) AddOtelSpanID(spanID string) { s.otelSpanID = spanID }
-func (s *MessageProducerSegment) AddLink(spanID, traceID string, start time.Time) {
-	s.Links = append(s.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
-	})
-}
-func (s *MessageProducerSegment) AddSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) {
-	s.SpanEventEvents = append(s.SpanEventEvents, SpanEventEvent{
-		name:       name,
-		startTime:  start,
-		attributes: attrs,
-	})
 }
 
 // DatastoreSegment is used to instrument calls to databases and object stores.
@@ -216,10 +154,6 @@ type DatastoreSegment struct {
 	// secureAgentEvent is used when vulnerability scanning is enabled to
 	// record security-related information about the datastore operations.
 	secureAgentEvent any
-
-	Links           []LinkedSpan
-	otelSpanID      string // origin span ID if created from OTEL span
-	SpanEventEvents []SpanEventEvent
 }
 
 // SetSecureAgentEvent allows integration packages to set the secureAgentEvent
@@ -271,10 +205,6 @@ type ExternalSegment struct {
 	// secureAgentEvent records security information when vulnerability
 	// scanning is enabled.
 	secureAgentEvent any
-
-	Links           []LinkedSpan
-	otelSpanID      string // origin span ID if created from OTEL span
-	SpanEventEvents []SpanEventEvent
 }
 
 // MessageProducerSegment instruments calls to add messages to a queueing system.
@@ -294,10 +224,6 @@ type MessageProducerSegment struct {
 	// DestinationTemporary must be set to true if destination is temporary
 	// to improve metric grouping.
 	DestinationTemporary bool
-
-	Links           []LinkedSpan
-	otelSpanID      string // origin span ID if created from OTEL span
-	SpanEventEvents []SpanEventEvent
 }
 
 // MessageDestinationType is used for the MessageSegment.DestinationType field.
