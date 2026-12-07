@@ -2,6 +2,7 @@ package logger
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -147,25 +148,21 @@ var licenseKeyRedactionCases = []licenseKeyCase{
 func runLicenseKeyRedactionCases(t *testing.T, debug bool) {
 	for _, tc := range licenseKeyRedactionCases {
 		t.Run(tc.name, func(t *testing.T) {
+			// the part of the key that is expected to survive redaction
 			kept := ""
 			if debug {
 				kept = tc.key[:min(10, len(tc.key))]
 			}
-			redacted := kept + "[redacted]"
 
 			b := &bytes.Buffer{}
-			msg := tc.msg
-			if msg == "" {
-				msg = "msg"
-			}
-			New(b, debug).Info(msg, tc.context)
+			New(b, debug).Info(cmp.Or(tc.msg, "msg"), tc.context)
 			out := b.String()
 
 			if leaked := tc.key[len(kept):]; leaked != "" && strings.Contains(out, leaked) {
 				t.Errorf("license key characters %q found in log output: %s", leaked, out)
 			}
 			for _, e := range tc.expected {
-				e = strings.ReplaceAll(e, "<K>", redacted)
+				e = strings.ReplaceAll(e, "<K>", kept+"[redacted]")
 				if !strings.Contains(out, e) {
 					t.Errorf("expected %q in log output: %s", e, out)
 				}
