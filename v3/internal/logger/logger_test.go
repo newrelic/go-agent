@@ -60,54 +60,112 @@ func TestBasicLogger(t *testing.T) {
 	}
 }
 
-func TestLicenseKeyRedaction(t *testing.T) {
-	const licenseKey = "0123456789abcdef0123456789abcdef01234567"
-	const url = "https://collector.newrelic.com/agent_listener?license_key=" + licenseKey + "&method=connect"
+// licenseKeyRedactionCases are shared by the debug and non-debug tests. In
+// expected, <K> stands for what remains of the key: the first 10 characters
+// followed by "[redacted]" in debug mode, or just "[redacted]" otherwise.
+type licenseKeyCase struct {
+	name     string
+	key      string
+	msg      string
+	context  map[string]interface{}
+	expected []string
+}
 
-	testcases := []struct {
-		name     string
-		context  map[string]interface{}
-		expected []string
-	}{
-		{
-			name:    "full license key keeps first 10 characters",
-			context: map[string]interface{}{"url": url},
-			expected: []string{
-				"license_key=0123456789[redacted]",
-				"method=connect",
-			},
-		},
-		{
-			name:     "short license key is fully kept and marked redacted",
-			context:  map[string]interface{}{"url": "license_key=abc123"},
-			expected: []string{"license_key=abc123[redacted]"},
-		},
-		{
-			name: "unmarshalable payload falls back and still redacts",
-			context: map[string]interface{}{
-				"url":     url,
-				"payload": make(chan int),
-			},
-			expected: []string{
-				"license_key=0123456789[redacted]",
-				`"payload":"[redacted]"`,
-			},
-		},
-	}
+const (
+	testLicenseKey = "0123456789abcdef0123456789abcdef01234567"
+	testURL        = "https://collector.newrelic.com/agent_listener?license_key=" + testLicenseKey + "&method=connect"
+)
 
-	for _, tc := range testcases {
+var licenseKeyRedactionCases = []licenseKeyCase{
+	{
+		name:    "full license key",
+		key:     testLicenseKey,
+		context: map[string]interface{}{"url": testURL},
+		expected: []string{
+			"license_key=<K>",
+			"method=connect",
+		},
+	},
+	{
+		name:     "short license key",
+		key:      "abc123",
+		context:  map[string]interface{}{"url": "license_key=abc123"},
+		expected: []string{"license_key=<K>"},
+	},
+	{
+		name: "unmarshalable payload falls back and still redacts",
+		key:  testLicenseKey,
+		context: map[string]interface{}{
+			"url":     testURL,
+			"payload": make(chan int),
+		},
+		expected: []string{
+			"license_key=<K>",
+			`"payload":"[redacted]"`,
+		},
+	},
+	{
+		name:     "key in the message",
+		key:      testLicenseKey,
+		msg:      "connecting with license_key=" + testLicenseKey,
+		expected: []string{"connecting with license_key=<K>"},
+	},
+	{
+		name:     "JSON form key",
+		key:      testLicenseKey,
+		context:  map[string]interface{}{"body": `{"license_key":"` + testLicenseKey + `"}`},
+		expected: []string{`license_key\":\"<K>`},
+	},
+	{
+		name: "multiple keys",
+		key:  testLicenseKey,
+		msg:  "license_key=" + testLicenseKey,
+		context: map[string]interface{}{
+			"a": testURL,
+			"b": testURL,
+		},
+		expected: []string{
+			`"msg":"license_key=<K>"`,
+			`"a":"https://collector.newrelic.com/agent_listener?license_key=<K>\u0026`,
+			`"b":"https://collector.newrelic.com/agent_listener?license_key=<K>\u0026`,
+		},
+	},
+	{
+		name:     "eu region license key",
+		key:      "eu01xx66c637a29c3982469a3fe8d1982d002c4a",
+		context:  map[string]interface{}{"url": "https://collector.eu01.nr-data.net/agent_listener?license_key=eu01xx66c637a29c3982469a3fe8d1982d002c4a"},
+		expected: []string{"license_key=<K>"},
+	},
+	{
+		name:     "gov region license key",
+		key:      "gov01x69c637a29c3982469a3fe8d1982d002NRAL",
+		context:  map[string]interface{}{"url": "https://collector.gov01.nr-data.net/agent_listener?license_key=gov01x69c637a29c3982469a3fe8d1982d002NRAL"},
+		expected: []string{"license_key=<K>"},
+	},
+}
+
+func runLicenseKeyRedactionCases(t *testing.T, debug bool) {
+	for _, tc := range licenseKeyRedactionCases {
 		t.Run(tc.name, func(t *testing.T) {
+			kept := ""
+			if debug {
+				kept = tc.key[:min(10, len(tc.key))]
+			}
+			redacted := kept + "[redacted]"
+
 			b := &bytes.Buffer{}
-			New(b, false).Info("msg", tc.context)
+			msg := tc.msg
+			if msg == "" {
+				msg = "msg"
+			}
+			New(b, debug).Info(msg, tc.context)
 			out := b.String()
 
-			if strings.Contains(out, licenseKey) {
-				t.Errorf("full license key found in log output: %s", out)
-			}
-			if strings.Contains(out, licenseKey[10:]) {
-				t.Errorf("license key characters past the first 10 found in log output: %s", out)
+			if leaked := tc.key[len(kept):]; leaked != "" && strings.Contains(out, leaked) {
+				t.Errorf("license key characters %q found in log output: %s", leaked, out)
 			}
 			for _, e := range tc.expected {
+				e = strings.ReplaceAll(e, "<K>", redacted)
 				if !strings.Contains(out, e) {
 					t.Errorf("expected %q in log output: %s", e, out)
 				}
@@ -116,25 +174,10 @@ func TestLicenseKeyRedaction(t *testing.T) {
 	}
 }
 
-func TestRegionLicenseKeyRedaction(t *testing.T) {
-	keys := []string{
-		"eu01xx66c637a29c3982469a3fe8d1982d002c4a",
-		"gov01x69c637a29c3982469a3fe8d1982d002NRAL",
-	}
-	for _, key := range keys {
-		t.Run(key[:6], func(t *testing.T) {
-			b := &bytes.Buffer{}
-			New(b, false).Info("msg", map[string]interface{}{
-				"url": "https://collector.eu01.nr-data.net/agent_listener?license_key=" + key + "&method=connect",
-			})
-			out := b.String()
+func TestLicenseKeyRedactionDebug(t *testing.T) {
+	runLicenseKeyRedactionCases(t, true)
+}
 
-			if strings.Contains(out, key[10:]) {
-				t.Errorf("license key characters past the first 10 found in log output: %s", out)
-			}
-			if want := "license_key=" + key[:10] + "[redacted]"; !strings.Contains(out, want) {
-				t.Errorf("expected %q in log output: %s", want, out)
-			}
-		})
-	}
+func TestLicenseKeyRedactionWhenNotDebug(t *testing.T) {
+	runLicenseKeyRedactionCases(t, false)
 }
