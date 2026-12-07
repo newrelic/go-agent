@@ -1,3 +1,58 @@
+// Copyright 2020 New Relic Corporation. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+/*
+Package nrotelhybrid instruments https://github.com/open-telemetry/opentelemetry-go
+
+Use this package to translate OTel spans into New Relic spans. It
+currently supports the OTel Tracing API.
+
+Set nrotelhybrid.NewTracerProvider(...) as the global TracerProvider. This lets all tracers,
+including those used by contrib libraries and otelc instrumentation, report through this
+package.
+
+After setting the TracerProvider, set the global TextMapPropagator to
+nrotelhybrid.NewHybridPropagator(). This propagates distributed tracing headers between OTel
+spans and the New Relic transactions they are translated into.
+
+You can instrument your calls with either the OTel API or the New Relic API. This package keeps
+the context for both in sync, so existing OTel-instrumented calls are reported to New Relic.
+
+Span links and span events are supported. Links added to an OTel span with
+oteltrace.WithLinks(...) or span.AddLink(...) and events added with span.AddEvent(...) are
+attached to the corresponding New Relic transaction or segment when the span ends.
+
+For example:
+
+	func main() {
+		// create a New Relic application
+		app, _ := newrelic.NewApplication(
+			// configuration options
+		)
+
+		// set the global TracerProvider and TextMapPropagator
+		// (exporter is any OTel SDK span exporter; sdktrace is go.opentelemetry.io/otel/sdk/trace)
+		tp := nrotelhybrid.NewTracerProvider(app, sdktrace.WithSyncer(exporter))
+		otel.SetTracerProvider(tp)
+		otel.SetTextMapPropagator(nrotelhybrid.NewHybridPropagator())
+
+		// existing or newly written OTel API calls are reported to New Relic
+		tracer := otel.Tracer("my-service")
+		ctx, span := tracer.Start(context.Background(), "otel-span", oteltrace.WithSpanKind(oteltrace.SpanKindServer))
+		defer span.End()
+
+		// New Relic API calls can also be used. Pass the transaction or segment to
+		// nrotelhybrid.WithOTelContext so the OTel context follows it.
+		txn := app.StartTransaction("my-transaction")
+		ctx = nrotelhybrid.WithOTelContext(ctx, txn, nil)
+		ctx = newrelic.NewContext(ctx, txn)
+		defer txn.End()
+
+		seg := txn.StartSegment("my-segment")
+		ctx = nrotelhybrid.WithOTelContext(ctx, txn, seg)
+		defer seg.End()
+	}
+*/
 package nrotelhybrid
 
 import (
@@ -126,6 +181,7 @@ type TracerProvider interface {
 func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOption) TracerProvider {
 	cfg, ok := app.Config()
 	if !ok {
+		// don't send traces to new relic
 		return trace.NewTracerProvider(opts...)
 	}
 
@@ -323,7 +379,6 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 		events := p.Events()
 		nrErr, hasErr := exceptionFromSpan(p)
 		p.ReadWriteSpan.End(options...) // end inner OTel span
-		// TODO ADD STATUS AS AGENT ATTRIBUTES.  Do I need to add as fields to segment and transaction?
 		status := p.Status()
 		scope := p.InstrumentationScope()
 
