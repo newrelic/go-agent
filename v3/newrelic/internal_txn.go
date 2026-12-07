@@ -54,6 +54,23 @@ type thread struct {
 	thread *tracingThread
 }
 
+func (thd *thread) segmentSpanID(start segmentStartTime) string {
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished || !txn.BetterCAT.Enabled || !txn.shouldCollectSpanEvents() {
+		return ""
+	}
+	if start.Depth >= len(thd.thread.stack) {
+		return ""
+	}
+	frame := &thd.thread.stack[start.Depth]
+	if frame.spanID == "" {
+		frame.spanID = txn.TraceIDGenerator.GenerateSpanID()
+	}
+	return frame.spanID
+}
+
 func (thd *thread) IsEnded() bool {
 	txn := thd.txn
 	txn.Lock()
@@ -500,13 +517,15 @@ func (thd *thread) End(recovered interface{}) error {
 
 	if txn.shouldCollectSpanEvents() {
 		root := &spanEvent{
-			GUID:         txn.GetRootSpanID(),
-			Timestamp:    txn.Start,
-			Duration:     txn.Duration,
-			Name:         txn.FinalName,
-			TxnName:      txn.FinalName,
-			Category:     spanCategoryGeneric,
-			IsEntrypoint: true,
+			GUID:            txn.GetRootSpanID(),
+			Timestamp:       txn.Start,
+			Duration:        txn.Duration,
+			Name:            txn.FinalName,
+			TxnName:         txn.FinalName,
+			Category:        spanCategoryGeneric,
+			IsEntrypoint:    true,
+			SpanLinks:       txn.Links,
+			SpanEventEvents: txn.SpanEventEvents,
 		}
 		root.AgentAttributes.addAgentAttrs(txn.Attrs.Agent)
 		root.UserAttributes.addUserAttrs(txn.Attrs.user)
@@ -569,6 +588,35 @@ func (txn *txn) AddUserID(userID string) error {
 	return nil
 }
 
+func (txn *txn) addLink(spanID, traceID string, start time.Time) error {
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		return errAlreadyEnded
+	}
+
+	txn.Links = append(txn.Links, LinkedSpan{
+		spanID:    spanID,
+		traceID:   traceID,
+		startTime: start,
+	})
+	return nil
+}
+
+func (txn *txn) addSpanEventEvent(name string, start time.Time, attrs SpanEventAttributes) error {
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		return errAlreadyEnded
+	}
+	txn.SpanEventEvents = append(txn.SpanEventEvents, SpanEventEvent{
+		name:       name,
+		startTime:  start,
+		attributes: attrs,
+	})
+	return nil
+}
+
 func (txn *txn) AddAttribute(name string, value interface{}) error {
 	txn.Lock()
 	defer txn.Unlock()
@@ -589,12 +637,13 @@ func (txn *txn) AddAttribute(name string, value interface{}) error {
 }
 
 var (
-	errorsDisabled        = errors.New("errors disabled")
-	errNilError           = errors.New("nil error")
-	errAlreadyEnded       = errors.New("transaction has already ended")
-	errSecurityPolicy     = errors.New("disabled by security policy")
-	errTransactionIgnored = errors.New("transaction has been ignored")
-	errBrowserDisabled    = errors.New("browser disabled by local configuration")
+	errorsDisabled         = errors.New("errors disabled")
+	errNilError            = errors.New("nil error")
+	errAlreadyEnded        = errors.New("transaction has already ended")
+	errSpanEventAttributes = errors.New("span event attributes do not implement SpanEventAttributes")
+	errSecurityPolicy      = errors.New("disabled by security policy")
+	errTransactionIgnored  = errors.New("transaction has been ignored")
+	errBrowserDisabled     = errors.New("browser disabled by local configuration")
 )
 
 const (
@@ -816,8 +865,9 @@ func (thd *thread) startSegmentAt(at time.Time) SegmentStartTime {
 	}
 	txn.Unlock()
 	return SegmentStartTime{
-		start:  s,
-		thread: thd,
+		start:   s,
+		Private: thd,
+		thread:  thd,
 	}
 }
 
@@ -1336,6 +1386,25 @@ func (thd *thread) AddAgentSpanAttribute(key string, val string) {
 	thd.thread.AddAgentSpanAttribute(key, val)
 }
 
+// AddAgentSpanAttributeAt adds an agent attribute to the span identified by
+// startTime (a SegmentStartTime) instead of the top of the stack.
+func (thd *thread) AddAgentSpanAttributeAt(key string, val string, otherVal interface{}, startTime any) {
+	const op = "add agent span attribute to segment"
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		thd.logAPIError(errMalformedSegment, op, nil)
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
+		return
+	}
+	thd.logAPIError(thd.thread.AddAgentSpanAttributeAt(key, val, otherVal, st), op, nil)
+}
+
 func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
 	txn := thd.txn
 	txn.Lock()
@@ -1357,10 +1426,94 @@ func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
 	return nil
 }
 
+func (thd *thread) AddSpanEventEventToTransaction(name string, start time.Time, attrs any) {
+	a, ok := attrs.(SpanEventAttributes)
+	if !ok && attrs != nil {
+		thd.logAPIError(errSpanEventAttributes, "add span event", nil)
+		return
+	}
+	thd.logAPIError(thd.addSpanEventEvent(name, start, a), "add span event", nil)
+}
+
+// AddLinkToSegment adds a span link to the span identified by startTime (a
+// SegmentStartTime) instead of the top of the stack.
+func (thd *thread) AddLinkToSegment(spanID, traceID string, start time.Time, startTime any) {
+	const op = "add link to segment"
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		thd.logAPIError(errMalformedSegment, op, nil)
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
+		return
+	}
+	thd.logAPIError(thd.thread.AddLinkToSegment(spanID, traceID, start, st), op, nil)
+}
+
+func (thd *thread) AddSpanEventToSegment(name string, start time.Time, attrs any, startTime any) {
+	const op = "add span event to segment"
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		thd.logAPIError(errMalformedSegment, op, nil)
+		return
+	}
+	a, ok := attrs.(SpanEventAttributes)
+	if !ok && attrs != nil {
+		thd.logAPIError(errSpanEventAttributes, op, nil)
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
+		return
+	}
+	thd.logAPIError(thd.thread.AddSpanEventToSegment(name, start, a, st), op, nil)
+}
+
+func (thd *thread) AddOTelSpanIDToSegment(otelSpanID string, startTime any) {
+	const op = "add OTel span ID to segment"
+	st, ok := startTime.(SegmentStartTime)
+	if !ok {
+		thd.logAPIError(errMalformedSegment, op, nil)
+		return
+	}
+	txn := thd.txn
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.finished {
+		thd.logAPIError(errAlreadyEnded, op, nil)
+		return
+	}
+	thd.logAPIError(thd.thread.AddOTelSpanIDToSegment(otelSpanID, st), op, nil)
+}
+
+// AddLinkToTransaction adds a span link to the transaction. addLink takes the
+// txn lock itself, so it must not be held here.
+func (thd *thread) AddLinkToTransaction(spanID, traceID string, start time.Time) {
+	thd.logAPIError(thd.addLink(spanID, traceID, start), "add link", nil)
+}
+
 var (
 	// Ensure that txn implements AddAgentAttributer to avoid breaking
 	// integration package type assertions.
 	_ internal.AddAgentAttributer = &txn{}
+	// Ensure that thread implements the hidden integration hooks. Transaction.Private
+	// and SegmentStartTime.Private both hold a *thread, and the helpers in
+	// internal use type assertions, so a signature mismatch would otherwise
+	// compile and silently do nothing.
+	_ internal.AddAgentSpanAttributer           = &thread{}
+	_ internal.AddAgentSpanAtAttributer         = &thread{}
+	_ internal.AddLinkToTransactioner           = &thread{}
+	_ internal.AddLinkToSegmenter               = &thread{}
+	_ internal.AddSpanEventEventToTransactioner = &thread{}
+	_ internal.AddSpanEventToSegmenter          = &thread{}
+	_ internal.AddOTelSpanIDToSegmenter         = &thread{}
 )
 
 func (txn *txn) AddAgentAttribute(name string, stringVal string, otherVal interface{}) {

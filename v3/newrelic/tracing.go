@@ -106,7 +106,10 @@ type txnData struct {
 	rootSpanErrData         *errorData
 	Errors                  txnErrors // Lazily initialized.
 	SpanEvents              []*spanEvent
-	logs                    logEventHeap
+	Links                   []LinkedSpan
+	SpanEventEvents         []SpanEventEvent
+
+	logs logEventHeap
 
 	customSegments    map[string]*metricData
 	datastoreSegments map[datastoreMetricKey]*metricData
@@ -308,6 +311,9 @@ type segmentFrame struct {
 	spanID          string
 	agentAttributes spanAttributeMap
 	userAttributes  spanAttributeMap
+	spanLinks       []LinkedSpan
+	spanEvents      []SpanEventEvent
+	otelSpanID      string
 }
 
 type segmentEnd struct {
@@ -320,6 +326,9 @@ type segmentEnd struct {
 	threadID        uint64
 	agentAttributes spanAttributeMap
 	userAttributes  spanAttributeMap
+	spanLinks       []LinkedSpan
+	spanEvents      []SpanEventEvent
+	otelSpanID      string
 }
 
 func (end segmentEnd) spanEvent() *spanEvent {
@@ -333,6 +342,9 @@ func (end segmentEnd) spanEvent() *spanEvent {
 		Duration:        end.duration,
 		AgentAttributes: end.agentAttributes,
 		UserAttributes:  end.userAttributes,
+		SpanLinks:       end.spanLinks,
+		SpanEventEvents: end.spanEvents,
+		otelSpanID:      end.otelSpanID,
 		IsEntrypoint:    false,
 	}
 }
@@ -373,6 +385,36 @@ func (thread *tracingThread) AddAgentSpanAttribute(key string, val string) {
 	}
 }
 
+// frameAt returns the stack frame of the segment identified by st, or an error
+// if st is malformed or the segment is no longer on the stack.
+func (thread *tracingThread) frameAt(st SegmentStartTime) (*segmentFrame, error) {
+	s := st.start
+	if s.Stamp == 0 || s.Depth < 0 {
+		return nil, errMalformedSegment
+	}
+	if s.Depth >= len(thread.stack) {
+		return nil, errSegmentOrder
+	}
+	frame := &thread.stack[s.Depth]
+	// The stamp ensures the frame at this depth is still the same segment and
+	// was not ended and replaced by another one.
+	if frame.Stamp != s.Stamp {
+		return nil, errSegmentOrder
+	}
+	return frame, nil
+}
+
+// AddAgentSpanAttributeAt adds an agent attribute to the span identified by
+// startTime rather than the top of the stack.
+func (thread *tracingThread) AddAgentSpanAttributeAt(key, val string, otherVal interface{}, startTime SegmentStartTime) error {
+	frame, err := thread.frameAt(startTime)
+	if err != nil {
+		return err
+	}
+	frame.agentAttributes.addString(key, val)
+	return nil
+}
+
 // AddUserSpanAttribute allows custom attributes to be added to spans.
 func (thread *tracingThread) AddUserSpanAttribute(key string, val any) {
 	if len(thread.stack) > 0 {
@@ -393,6 +435,43 @@ func (thread *tracingThread) RemoveErrorSpanAttribute(key string) {
 		return
 	}
 	delete(thread.stack[stackLen-1].agentAttributes, key)
+}
+
+// AddLinkToSegment adds a span link to the frame identified by st rather than
+// the top of the stack. start is the start time recorded on the link.
+func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time.Time, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
+	}
+	frame.spanLinks = append(frame.spanLinks, LinkedSpan{
+		spanID:    spanID,
+		traceID:   traceID,
+		startTime: start,
+	})
+	return nil
+}
+
+func (thread *tracingThread) AddSpanEventToSegment(name string, start time.Time, attrs SpanEventAttributes, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
+	}
+	frame.spanEvents = append(frame.spanEvents, SpanEventEvent{
+		name:       name,
+		startTime:  start,
+		attributes: attrs,
+	})
+	return nil
+}
+
+func (thread *tracingThread) AddOTelSpanIDToSegment(otelSpanID string, st SegmentStartTime) error {
+	frame, err := thread.frameAt(st)
+	if err != nil {
+		return err
+	}
+	frame.otelSpanID = otelSpanID
+	return nil
 }
 
 // startSegment begins a segment.
@@ -468,6 +547,9 @@ func endSegment(t *txnData, thread *tracingThread, start segmentStartTime, now t
 		start:           frame.segmentTime,
 		agentAttributes: frame.agentAttributes,
 		userAttributes:  frame.userAttributes,
+		spanLinks:       frame.spanLinks,
+		spanEvents:      frame.spanEvents,
+		otelSpanID:      frame.otelSpanID,
 	}
 	if s.stop.Time.After(s.start.Time) {
 		s.duration = s.stop.Time.Sub(s.start.Time)
