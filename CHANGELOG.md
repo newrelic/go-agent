@@ -1,3 +1,27 @@
+## 3.46.0
+### Added
+  * Added new integration `nrotelhybrid` that translates OpenTelemetry Tracing API spans into New Relic transactions, segments, and spans
+    * Supports span links, span events, exceptions, span status, instrumentation scope attributes, and W3C trace context propagation through `NewHybridPropagator()`
+    * `WithOTelContext` keeps OTel and New Relic contexts in sync when mixing both APIs
+    * New `OpenTelemetry` config and `ConfigOpenTelemetryTraces*` options, including include/exclude lists for tracers
+  * AI Monitoring is now on by default
+    * Added `AIMonitoring.BasicTelemetry.Enabled` config option, on by default
+    * `AIMonitoring.Enabled` is deprecated in favor of `AIMonitoring.BasicTelemetry.Enabled`
+    * `AIMonitoring.Enabled` and `AIMonitoring.RecordContent.Enabled` can now be unset, so server-side config can apply
+    * Account-level `collect_ai=false` and High Security Mode override all AI Monitoring settings
+  * Added `integrationsupport` APIs for integrations to add span links, span events, and agent attributes to segments
+### Security
+  * Dependabot security updates
+    * Bumped nats-server from 2.11.15 to 2.12.12 in v3/integrations/nrnats
+    * Bumped nats.go from 1.49.0 to 1.51.0 in v3/integrations/nrnats
+    * Bumped echo/v4 from 4.15.3 to 4.16.3 in v3/integrations/nrecho-v4
+    * Bumped echo/v5 from 5.3.1 to 5.4.1 in v3/integrations/nrecho-v5
+    * Bumped amqp091-go from 1.13.0 to 1.14.0 in v3/integrations/nramqp
+    * Bumped chi/v5 from 5.2.4 to 5.4.0 in v3/integrations/nrgochi
+### Support statement
+We use the latest version of the Go language. At minimum, you should be using no version of Go older than what is supported by the Go team themselves.
+See the [Go agent EOL Policy](https://docs.newrelic.com/docs/apm/agents/go-agent/get-started/go-agent-eol-policy/) for details about supported versions of the Go agent and third-party components.
+
 ## 3.45.0
 ### Added
   * Added new integration nrecho-v5. Note that previous major versions (v3,v4) are still available under their respective folders

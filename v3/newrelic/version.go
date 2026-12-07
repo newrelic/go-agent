@@ -11,7 +11,7 @@ import (
 
 const (
 	// Version is the full string version of this Go Agent.
-	Version = "3.45.0"
+	Version = "3.46.0"
 )
 
 var (
