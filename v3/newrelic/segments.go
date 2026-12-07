@@ -4,15 +4,18 @@
 package newrelic
 
 import (
+	"bytes"
 	"net/http"
+	"time"
 )
 
 // SegmentStartTime is created by Transaction.StartSegmentNow and marks the
 // beginning of a segment.  A segment with a zero-valued SegmentStartTime may
 // safely be ended.
 type SegmentStartTime struct {
-	start  segmentStartTime
-	thread *thread
+	Private any // access SegmentStartTime via private methods
+	start   segmentStartTime
+	thread  *thread
 }
 
 // Segment is used to instrument functions, methods, and blocks of code.  The
@@ -20,6 +23,83 @@ type SegmentStartTime struct {
 type Segment struct {
 	StartTime SegmentStartTime
 	Name      string
+}
+
+// LinkedSpan references another segment (possibly from an external source like OTEL)
+// from this one.
+type LinkedSpan struct {
+	spanID    string
+	traceID   string
+	startTime time.Time
+}
+
+type SpanEventAttributes interface {
+	WriteAttributes(write func(key string, val interface{}))
+}
+
+type SpanEventEvent struct {
+	name       string
+	startTime  time.Time
+	attributes SpanEventAttributes
+}
+
+func (s *LinkedSpan) WriteJSONWithContainer(buf *bytes.Buffer, e *spanEvent) {
+	w := jsonFieldsWriter{buf: buf}
+	buf.WriteByte('[')
+	buf.WriteByte('{')
+	w.stringField("type", "SpanLink")
+	if s.startTime.IsZero() {
+		w.intField("timestamp", timeToIntMillis(e.Timestamp))
+	} else {
+		w.intField("timestamp", timeToIntMillis(s.startTime))
+	}
+	w.stringField("id", e.GUID)
+	w.stringField("trace.id", e.TraceID)
+	w.stringField("linkedSpanId", s.spanID)
+	w.stringField("linkedTraceId", s.traceID)
+	buf.WriteByte('}')
+	buf.WriteByte(',')
+	buf.WriteByte('{')
+	buf.WriteByte('}')
+	buf.WriteByte(',')
+	buf.WriteByte('{')
+	buf.WriteByte('}')
+	buf.WriteByte(']')
+}
+
+func (se *SpanEventEvent) WriteJSON(buf *bytes.Buffer, e *spanEvent) {
+	w := jsonFieldsWriter{buf: buf}
+	buf.WriteByte('[')
+	buf.WriteByte('{')
+	w.stringField("type", "SpanEvent")
+	w.stringField("name", se.name)
+	if se.startTime.IsZero() {
+		w.intField("timestamp", timeToIntMillis(e.Timestamp))
+	} else {
+		w.intField("timestamp", timeToIntMillis(se.startTime))
+	}
+	w.stringField("span.id", e.GUID)
+	w.stringField("trace.id", e.TraceID)
+	buf.WriteByte('}')
+	buf.WriteByte(',')
+	// User Attributes (all other attributes added here)
+	buf.WriteByte('{')
+	w = jsonFieldsWriter{buf: buf}
+	if se.attributes != nil {
+		se.attributes.WriteAttributes(func(key string, val interface{}) {
+			writeAttributeValueJSON(&w, key, val)
+		})
+	}
+	buf.WriteByte('}')
+	buf.WriteByte(',')
+	// Agent Attributes (none for SpanEvents as of now)
+	buf.WriteByte('{')
+	buf.WriteByte('}')
+	buf.WriteByte(']')
+}
+
+func (s *Segment) SpanID() string {
+	return s.StartTime.thread.segmentSpanID(s.StartTime.start)
 }
 
 // DatastoreSegment is used to instrument calls to databases and object stores.
@@ -155,6 +235,13 @@ const (
 	MessageQueue    MessageDestinationType = "Queue"
 	MessageTopic    MessageDestinationType = "Topic"
 	MessageExchange MessageDestinationType = "Exchange"
+	MessageCreate   MessageDestinationType = "create"  // OTEL messaging.operation.type v1.30.0, messaging.operation v1.24.0
+	MessageProcess  MessageDestinationType = "process" // OTEL messaging.operation.type v1.30.0
+	MessageReceive  MessageDestinationType = "receive" // OTEL messaging.operation.type v1.30.0, messaging.operation v1.24.0
+	MessageSend     MessageDestinationType = "send"    // OTEL messaging.operation.type v1.30.0
+	MessageSettle   MessageDestinationType = "settle"  // OTEL messaging.operation.type v1.30.0
+	MessagePublish  MessageDestinationType = "publish" // OTEL messaging.operation v1.24.0
+	MessageDeliver  MessageDestinationType = "deliver" // OTEL messaging.operation v1.24.0
 )
 
 // AddAttribute adds a key value pair to the current segment.

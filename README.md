@@ -69,6 +69,11 @@ NOTE! When updating the tables below, be sure to update the docs site version to
 https://docs.newrelic.com/docs/agents/go-agent/get-started/go-agent-compatibility-requirements
 -->
 
+#### Open Telemetery
+| Project | Integration Package |  |
+| ------------- | ------------- | - |
+| [open-telemetry/opentelemetry-go](https://github.com/open-telemetry/opentelemetry-go) | [v3/integrations/nrotelhybrid](https://godoc.org/github.com/newrelic/go-agent/v3/integrations/nrotelhybrid) | Synthesize OTel Spans into New Relic Spans|
+
 #### Service Frameworks
 
 | Project | Integration Package |  |

@@ -5,8 +5,8 @@ module github.com/newrelic/go-agent/v3/integrations/nrecho-v5
 go 1.25
 
 require (
-	github.com/labstack/echo/v5 v5.3.1
-	github.com/newrelic/go-agent/v3 v3.45.0
+	github.com/labstack/echo/v5 v5.4.1
+	github.com/newrelic/go-agent/v3 v3.46.0
 )
 
 
