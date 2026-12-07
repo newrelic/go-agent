@@ -10,6 +10,7 @@ import (
 	"github.com/newrelic/go-agent/v3/newrelic"
 	"github.com/newrelic/go-agent/v3/newrelic/integrationsupport"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
@@ -1062,6 +1063,85 @@ func TestNewTracerProvider(t *testing.T) {
 			_, isHybrid := got.(*hybridTracerProvider)
 			if isHybrid != tt.want {
 				t.Errorf("NewTracerProvider() returned %T, want hybridTracerProvider = %v", got, tt.want)
+			}
+		})
+	}
+}
+
+type scopeAttr struct {
+	scopeName      string
+	scopeVersion   string
+	libraryName    string
+	libraryVersion string
+}
+
+func (s *scopeAttr) addFunc(key string, value string) {
+	switch key {
+	case AttrOTelScopeName:
+		s.scopeName = value
+	case AttrOTelScopeVersion:
+		s.scopeVersion = value
+	case AttrOTelLibraryName:
+		s.libraryName = value
+	case AttrOTelLibraryVersion:
+		s.libraryVersion = value
+	}
+}
+
+func Test_addInstrumentationScopeAttributes(t *testing.T) {
+	tests := []struct {
+		name string // description of this test case
+		// Named input parameters for target function.
+		scope instrumentation.Scope
+		// expects cover both legacy and current attributes
+		// of instrumentation scope since we set each to the
+		// same value
+		expectName    string
+		expectVersion string
+	}{
+		{
+			name:  "No scope name or version",
+			scope: instrumentation.Scope{},
+		},
+		{
+			name: "Name exists but version does not",
+			scope: instrumentation.Scope{
+				Name: "Name",
+			},
+			expectName: "Name",
+		},
+		{
+			name: "Version exists but name does not",
+			scope: instrumentation.Scope{
+				Version: "Version",
+			},
+			expectVersion: "Version",
+		},
+		{
+			name: "Name and version exist",
+			scope: instrumentation.Scope{
+				Name:    "Name",
+				Version: "Version",
+			},
+			expectName:    "Name",
+			expectVersion: "Version",
+		},
+	}
+	for _, tt := range tests {
+		s := &scopeAttr{}
+		t.Run(tt.name, func(t *testing.T) {
+			addInstrumentationScopeAttributes(tt.scope, s.addFunc)
+			if tt.expectName != s.scopeName {
+				t.Errorf("otel.scope.name got %s, want %s", s.scopeName, tt.expectName)
+			}
+			if tt.expectName != s.libraryName {
+				t.Errorf("otel.scope.version got %s, want %s", s.scopeVersion, tt.expectName)
+			}
+			if tt.expectVersion != s.scopeVersion {
+				t.Errorf("otel.library.name got %s, want %s", s.libraryName, tt.expectVersion)
+			}
+			if tt.expectVersion != s.libraryVersion {
+				t.Errorf("otel.library.name got %s, want %s", s.libraryVersion, tt.expectVersion)
 			}
 		})
 	}
