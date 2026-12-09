@@ -59,7 +59,7 @@ type NRClient struct {
 type NRMessageService struct {
 	messages         *anthropic.MessageService
 	app              *newrelic.Application
-	customAttributes map[string]interface{}
+	customAttributes map[string]any
 }
 
 // NewClient creates an NRClient wrapping a new Anthropic client initialized with opts.
@@ -68,14 +68,14 @@ func NewClient(app *newrelic.Application, opts ...option.RequestOption) *NRClien
 	nrc.Messages = NRMessageService{
 		messages:         &nrc.Client.Messages,
 		app:              app,
-		customAttributes: make(map[string]interface{}),
+		customAttributes: make(map[string]any),
 	}
 	return nrc
 }
 
 // AddCustomAttributes attaches llm.* prefixed key-value pairs to all LLM events
 // recorded by this client.
-func (c *NRClient) AddCustomAttributes(attrs map[string]interface{}) {
+func (c *NRClient) AddCustomAttributes(attrs map[string]any) {
 	for k, v := range attrs {
 		if strings.HasPrefix(k, "llm.") {
 			c.Messages.customAttributes[k] = v
@@ -121,7 +121,7 @@ func (s *NRMessageService) New(ctx context.Context, params anthropic.MessageNewP
 		txn.NoticeError(newrelic.Error{
 			Message: err.Error(),
 			Class:   "AnthropicError",
-			Attributes: map[string]interface{}{
+			Attributes: map[string]any{
 				"completion_id": completionID,
 			},
 		})
@@ -136,7 +136,7 @@ func (s *NRMessageService) New(ctx context.Context, params anthropic.MessageNewP
 }
 
 func (s *NRMessageService) recordSummary(completionID, spanID, traceID string, params anthropic.MessageNewParams, resp *anthropic.Message, duration int64, isError bool) {
-	data := map[string]interface{}{
+	data := map[string]any{
 		"id":                 completionID,
 		"span_id":            spanID,
 		"trace_id":           traceID,
@@ -158,6 +158,11 @@ func (s *NRMessageService) recordSummary(completionID, spanID, traceID string, p
 		data["response.model"] = string(resp.Model)
 		data["response.choices.finish_reason"] = string(resp.StopReason)
 		data["response.number_of_messages"] = len(params.Messages) + 1
+		data["response.cache_creation_input_tokens"] = resp.Usage.CacheCreationInputTokens
+		data["response.cache_read_input_tokens"] = resp.Usage.CacheReadInputTokens
+		data["response.prompt_tokens"] = resp.Usage.InputTokens
+		data["response.completion_tokens"] = resp.Usage.OutputTokens
+		data["response.total_tokens"] = resp.Usage.InputTokens + resp.Usage.OutputTokens
 	}
 
 	s.appendCustomAttrs(data)
@@ -174,7 +179,7 @@ func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, 
 
 	for i, msg := range params.Messages {
 		text := extractParamText(msg.Content)
-		data := map[string]interface{}{
+		data := map[string]any{
 			"id":             uuid.New().String(),
 			"span_id":        spanID,
 			"trace_id":       traceID,
@@ -201,7 +206,7 @@ func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, 
 
 	responseText := extractResponseText(resp.Content)
 	responseSeq := len(params.Messages)
-	data := map[string]interface{}{
+	data := map[string]any{
 		"id":             fmt.Sprintf("%s-%d", resp.ID, responseSeq),
 		"span_id":        spanID,
 		"trace_id":       traceID,
@@ -223,7 +228,7 @@ func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, 
 	s.app.RecordCustomEvent("LlmChatCompletionMessage", data)
 }
 
-func (s *NRMessageService) appendCustomAttrs(data map[string]interface{}) {
+func (s *NRMessageService) appendCustomAttrs(data map[string]any) {
 	for k, v := range s.customAttributes {
 		data[k] = v
 	}
@@ -258,7 +263,7 @@ type NRMessageStreamWrapper struct {
 	txn              *newrelic.Transaction
 	txnOwned         bool
 	seg              *newrelic.Segment
-	customAttributes map[string]interface{}
+	customAttributes map[string]any
 	params           anthropic.MessageNewParams
 	completionID     string
 	spanID           string
@@ -377,7 +382,7 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 		w.txn.NoticeError(newrelic.Error{
 			Message: w.stream.Err().Error(),
 			Class:   "AnthropicError",
-			Attributes: map[string]interface{}{
+			Attributes: map[string]any{
 				"completion_id": w.completionID,
 			},
 		})
@@ -388,7 +393,7 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 		model = w.responseModel
 	}
 
-	summaryData := map[string]interface{}{
+	summaryData := map[string]any{
 		"id":                 w.completionID,
 		"span_id":            w.spanID,
 		"trace_id":           w.traceID,
@@ -416,7 +421,7 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 
 	for i, msg := range w.params.Messages {
 		text := extractParamText(msg.Content)
-		msgData := map[string]interface{}{
+		msgData := map[string]any{
 			"id":             uuid.New().String(),
 			"span_id":        w.spanID,
 			"trace_id":       w.traceID,
@@ -443,7 +448,7 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 
 	responseText := w.responseText.String()
 	responseSeq := len(w.params.Messages)
-	respData := map[string]interface{}{
+	respData := map[string]any{
 		"id":             fmt.Sprintf("%s-%d", w.responseID, responseSeq),
 		"span_id":        w.spanID,
 		"trace_id":       w.traceID,
@@ -465,7 +470,7 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 	w.app.RecordCustomEvent("LlmChatCompletionMessage", respData)
 }
 
-func (w *NRMessageStreamWrapper) appendCustomAttrs(data map[string]interface{}) {
+func (w *NRMessageStreamWrapper) appendCustomAttrs(data map[string]any) {
 	for k, v := range w.customAttributes {
 		data[k] = v
 	}
