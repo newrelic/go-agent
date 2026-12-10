@@ -15,30 +15,6 @@ type Application struct {
 	app     *app
 }
 
-/*
-// IsAIMonitoringEnabled returns true if monitoring for the specified mode of the named integration is enabled.
-func (app *Application) IsAIMonitoringEnabled(integration string, streaming bool) bool {
-	if app == nil || app.app == nil {
-		return false
-	}
-	run, _ := app.app.getState()
-	if run == nil {
-		return false
-	}
-	aiconf := run.Config.AIMonitoring
-	if !aiconf.Enabled {
-		return false
-	}
-	if aiconf.IncludeOnly != nil && integration != "" && !slices.Contains(aiconf.IncludeOnly, integration) {
-		return false
-	}
-	if streaming && !aiconf.Streaming {
-		return false
-	}
-	return true
-}
-*/
-
 // GetLinkingMetadata returns the fields needed to link data to
 // an entity. This will return an empty struct if the application
 // is not connected or nil.
