@@ -13,7 +13,9 @@ package nranthropic
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -29,7 +31,7 @@ import (
 )
 
 // Version is the current version of the nranthropic integration.
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 var reportStreamingDisabled func()
 
@@ -49,6 +51,49 @@ func init() {
 	internal.TrackUsage("Go", "ML", "Anthropic", "unknown")
 }
 
+// requestIDHeader is the Anthropic response header carrying the request ID.
+const requestIDHeader = "request-id"
+
+func requestIDFrom(httpResp *http.Response, err error) string {
+	if httpResp != nil {
+		if id := httpResp.Header.Get(requestIDHeader); id != "" {
+			return id
+		}
+	}
+	var apiErr *anthropic.Error
+	if errors.As(err, &apiErr) {
+		return apiErr.RequestID
+	}
+	return ""
+}
+
+func errorAttributes(completionID string, err error) map[string]any {
+	attrs := map[string]any{"completion_id": completionID}
+	var apiErr *anthropic.Error
+	if errors.As(err, &apiErr) {
+		attrs["http.statusCode"] = apiErr.StatusCode
+		if code := string(apiErr.Type()); code != "" {
+			attrs["error.code"] = code
+		}
+	}
+	return attrs
+}
+
+type tokenUsage struct {
+	input         int64
+	output        int64
+	cacheCreation int64
+	cacheRead     int64
+}
+
+func (u tokenUsage) applyToSummary(data map[string]any) {
+	data["response.cache_creation_input_tokens"] = u.cacheCreation
+	data["response.cache_read_input_tokens"] = u.cacheRead
+	data["response.prompt_tokens"] = u.input
+	data["response.completion_tokens"] = u.output
+	data["response.total_tokens"] = u.input + u.output
+}
+
 // NRClient wraps an Anthropic client with New Relic instrumentation.
 type NRClient struct {
 	Client   anthropic.Client
@@ -59,7 +104,7 @@ type NRClient struct {
 type NRMessageService struct {
 	messages         *anthropic.MessageService
 	app              *newrelic.Application
-	customAttributes map[string]interface{}
+	customAttributes map[string]any
 }
 
 // NewClient creates an NRClient wrapping a new Anthropic client initialized with opts.
@@ -68,14 +113,14 @@ func NewClient(app *newrelic.Application, opts ...option.RequestOption) *NRClien
 	nrc.Messages = NRMessageService{
 		messages:         &nrc.Client.Messages,
 		app:              app,
-		customAttributes: make(map[string]interface{}),
+		customAttributes: make(map[string]any),
 	}
 	return nrc
 }
 
 // AddCustomAttributes attaches llm.* prefixed key-value pairs to all LLM events
 // recorded by this client.
-func (c *NRClient) AddCustomAttributes(attrs map[string]interface{}) {
+func (c *NRClient) AddCustomAttributes(attrs map[string]any) {
 	for k, v := range attrs {
 		if strings.HasPrefix(k, "llm.") {
 			c.Messages.customAttributes[k] = v
@@ -111,32 +156,36 @@ func (s *NRMessageService) New(ctx context.Context, params anthropic.MessageNewP
 	spanID := txn.GetTraceMetadata().SpanID
 	traceID := txn.GetTraceMetadata().TraceID
 
+	// Copy opts so we never mutate the caller's slice.
+	var httpResp *http.Response
+	callOpts := append(append([]option.RequestOption{}, opts...), option.WithResponseInto(&httpResp))
+
 	seg := txn.StartSegment("Llm/completion/Anthropic/New")
 	start := time.Now()
-	resp, err := s.messages.New(ctx, params, opts...)
+	resp, err := s.messages.New(ctx, params, callOpts...)
 	duration := time.Since(start).Milliseconds()
 	seg.End()
 
 	if err != nil {
+		requestID := requestIDFrom(httpResp, err)
 		txn.NoticeError(newrelic.Error{
-			Message: err.Error(),
-			Class:   "AnthropicError",
-			Attributes: map[string]interface{}{
-				"completion_id": completionID,
-			},
+			Message:    err.Error(),
+			Class:      "AnthropicError",
+			Attributes: errorAttributes(completionID, err),
 		})
-		s.recordSummary(completionID, spanID, traceID, params, nil, duration, true)
-		s.recordMessages(completionID, spanID, traceID, params, nil)
+		s.recordSummary(completionID, spanID, traceID, params, nil, duration, true, requestID)
+		s.recordMessages(completionID, spanID, traceID, params, nil, requestID)
 		return resp, err
 	}
 
-	s.recordSummary(completionID, spanID, traceID, params, resp, duration, false)
-	s.recordMessages(completionID, spanID, traceID, params, resp)
+	requestID := requestIDFrom(httpResp, nil)
+	s.recordSummary(completionID, spanID, traceID, params, resp, duration, false, requestID)
+	s.recordMessages(completionID, spanID, traceID, params, resp, requestID)
 	return resp, nil
 }
 
-func (s *NRMessageService) recordSummary(completionID, spanID, traceID string, params anthropic.MessageNewParams, resp *anthropic.Message, duration int64, isError bool) {
-	data := map[string]interface{}{
+func (s *NRMessageService) recordSummary(completionID, spanID, traceID string, params anthropic.MessageNewParams, resp *anthropic.Message, duration int64, isError bool, requestID string) {
+	data := map[string]any{
 		"id":                 completionID,
 		"span_id":            spanID,
 		"trace_id":           traceID,
@@ -147,6 +196,9 @@ func (s *NRMessageService) recordSummary(completionID, spanID, traceID string, p
 		"duration":           duration,
 	}
 
+	if requestID != "" {
+		data["request_id"] = requestID
+	}
 	if params.Temperature.Valid() {
 		data["request.temperature"] = params.Temperature.Value
 	}
@@ -158,13 +210,19 @@ func (s *NRMessageService) recordSummary(completionID, spanID, traceID string, p
 		data["response.model"] = string(resp.Model)
 		data["response.choices.finish_reason"] = string(resp.StopReason)
 		data["response.number_of_messages"] = len(params.Messages) + 1
+		tokenUsage{
+			input:         resp.Usage.InputTokens,
+			output:        resp.Usage.OutputTokens,
+			cacheCreation: resp.Usage.CacheCreationInputTokens,
+			cacheRead:     resp.Usage.CacheReadInputTokens,
+		}.applyToSummary(data)
 	}
 
 	s.appendCustomAttrs(data)
 	s.app.RecordCustomEvent("LlmChatCompletionSummary", data)
 }
 
-func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, params anthropic.MessageNewParams, resp *anthropic.Message) {
+func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, params anthropic.MessageNewParams, resp *anthropic.Message, requestID string) {
 	cfg, _ := s.app.Config()
 	_, recordContent := cfg.AIMDataCollection()
 	model := string(params.Model)
@@ -174,7 +232,7 @@ func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, 
 
 	for i, msg := range params.Messages {
 		text := extractParamText(msg.Content)
-		data := map[string]interface{}{
+		data := map[string]any{
 			"id":             uuid.New().String(),
 			"span_id":        spanID,
 			"trace_id":       traceID,
@@ -184,6 +242,9 @@ func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, 
 			"response.model": model,
 			"vendor":         "anthropic",
 			"ingest_source":  "Go",
+		}
+		if requestID != "" {
+			data["request_id"] = requestID
 		}
 		if recordContent && text != "" {
 			data["content"] = text
@@ -201,7 +262,7 @@ func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, 
 
 	responseText := extractResponseText(resp.Content)
 	responseSeq := len(params.Messages)
-	data := map[string]interface{}{
+	data := map[string]any{
 		"id":             fmt.Sprintf("%s-%d", resp.ID, responseSeq),
 		"span_id":        spanID,
 		"trace_id":       traceID,
@@ -213,17 +274,23 @@ func (s *NRMessageService) recordMessages(completionID, spanID, traceID string, 
 		"ingest_source":  "Go",
 		"is_response":    true,
 	}
+	if requestID != "" {
+		data["request_id"] = requestID
+	}
 	if recordContent && responseText != "" {
 		data["content"] = responseText
 	}
 	if tokens, ok := s.app.InvokeLLMTokenCountCallback(model, responseText); ok {
 		data["token_count"] = tokens
+	} else if resp.Usage.OutputTokens > 0 {
+		// No user callback: fall back to the API-reported output token count.
+		data["token_count"] = resp.Usage.OutputTokens
 	}
 	s.appendCustomAttrs(data)
 	s.app.RecordCustomEvent("LlmChatCompletionMessage", data)
 }
 
-func (s *NRMessageService) appendCustomAttrs(data map[string]interface{}) {
+func (s *NRMessageService) appendCustomAttrs(data map[string]any) {
 	for k, v := range s.customAttributes {
 		data[k] = v
 	}
@@ -258,7 +325,7 @@ type NRMessageStreamWrapper struct {
 	txn              *newrelic.Transaction
 	txnOwned         bool
 	seg              *newrelic.Segment
-	customAttributes map[string]interface{}
+	customAttributes map[string]any
 	params           anthropic.MessageNewParams
 	completionID     string
 	spanID           string
@@ -267,6 +334,8 @@ type NRMessageStreamWrapper struct {
 	responseID       string
 	responseModel    string
 	stopReason       string
+	usage            tokenUsage
+	httpResp         *http.Response
 	start            time.Time
 }
 
@@ -303,7 +372,7 @@ func (s *NRMessageService) NewStreaming(ctx context.Context, params anthropic.Me
 	integrationsupport.AddAgentAttribute(txn, "llm", "", true)
 	seg := txn.StartSegment("Llm/completion/Anthropic/NewStreaming")
 
-	return &NRMessageStreamWrapper{
+	w := &NRMessageStreamWrapper{
 		app:              s.app,
 		txn:              txn,
 		txnOwned:         txnOwned,
@@ -314,8 +383,12 @@ func (s *NRMessageService) NewStreaming(ctx context.Context, params anthropic.Me
 		spanID:           txn.GetTraceMetadata().SpanID,
 		traceID:          txn.GetTraceMetadata().TraceID,
 		start:            time.Now(),
-		stream:           s.messages.NewStreaming(ctx, params, opts...),
 	}
+	// Copy opts so we never mutate the caller's slice. httpResp is populated
+	// once the request has been sent.
+	callOpts := append(append([]option.RequestOption{}, opts...), option.WithResponseInto(&w.httpResp))
+	w.stream = s.messages.NewStreaming(ctx, params, callOpts...)
+	return w
 }
 
 // Next advances the stream to the next event and accumulates response state.
@@ -328,12 +401,31 @@ func (w *NRMessageStreamWrapper) Next() bool {
 	case anthropic.MessageStartEvent:
 		w.responseID = v.Message.ID
 		w.responseModel = string(v.Message.Model)
+		w.usage = tokenUsage{
+			input:         v.Message.Usage.InputTokens,
+			output:        v.Message.Usage.OutputTokens,
+			cacheCreation: v.Message.Usage.CacheCreationInputTokens,
+			cacheRead:     v.Message.Usage.CacheReadInputTokens,
+		}
 	case anthropic.ContentBlockDeltaEvent:
 		if delta, ok := v.Delta.AsAny().(anthropic.TextDelta); ok {
 			w.responseText.WriteString(delta.Text)
 		}
 	case anthropic.MessageDeltaEvent:
 		w.stopReason = string(v.Delta.StopReason)
+		// Usage in message_delta is cumulative; fields may be omitted (zero).
+		if v.Usage.InputTokens > 0 {
+			w.usage.input = v.Usage.InputTokens
+		}
+		if v.Usage.OutputTokens > 0 {
+			w.usage.output = v.Usage.OutputTokens
+		}
+		if v.Usage.CacheCreationInputTokens > 0 {
+			w.usage.cacheCreation = v.Usage.CacheCreationInputTokens
+		}
+		if v.Usage.CacheReadInputTokens > 0 {
+			w.usage.cacheRead = v.Usage.CacheReadInputTokens
+		}
 	}
 	return true
 }
@@ -373,13 +465,12 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 	duration := time.Since(w.start).Milliseconds()
 	isError := w.stream.Err() != nil
 
+	requestID := requestIDFrom(w.httpResp, w.stream.Err())
 	if isError {
 		w.txn.NoticeError(newrelic.Error{
-			Message: w.stream.Err().Error(),
-			Class:   "AnthropicError",
-			Attributes: map[string]interface{}{
-				"completion_id": w.completionID,
-			},
+			Message:    w.stream.Err().Error(),
+			Class:      "AnthropicError",
+			Attributes: errorAttributes(w.completionID, w.stream.Err()),
 		})
 	}
 
@@ -388,7 +479,7 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 		model = w.responseModel
 	}
 
-	summaryData := map[string]interface{}{
+	summaryData := map[string]any{
 		"id":                 w.completionID,
 		"span_id":            w.spanID,
 		"trace_id":           w.traceID,
@@ -397,6 +488,9 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 		"vendor":             "anthropic",
 		"ingest_source":      "Go",
 		"duration":           duration,
+	}
+	if requestID != "" {
+		summaryData["request_id"] = requestID
 	}
 	if w.params.Temperature.Valid() {
 		summaryData["request.temperature"] = w.params.Temperature.Value
@@ -410,13 +504,14 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 			summaryData["response.choices.finish_reason"] = w.stopReason
 		}
 		summaryData["response.number_of_messages"] = len(w.params.Messages) + 1
+		w.usage.applyToSummary(summaryData)
 	}
 	w.appendCustomAttrs(summaryData)
 	w.app.RecordCustomEvent("LlmChatCompletionSummary", summaryData)
 
 	for i, msg := range w.params.Messages {
 		text := extractParamText(msg.Content)
-		msgData := map[string]interface{}{
+		msgData := map[string]any{
 			"id":             uuid.New().String(),
 			"span_id":        w.spanID,
 			"trace_id":       w.traceID,
@@ -426,6 +521,9 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 			"response.model": model,
 			"vendor":         "anthropic",
 			"ingest_source":  "Go",
+		}
+		if requestID != "" {
+			msgData["request_id"] = requestID
 		}
 		if recordContent && text != "" {
 			msgData["content"] = text
@@ -443,7 +541,7 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 
 	responseText := w.responseText.String()
 	responseSeq := len(w.params.Messages)
-	respData := map[string]interface{}{
+	respData := map[string]any{
 		"id":             fmt.Sprintf("%s-%d", w.responseID, responseSeq),
 		"span_id":        w.spanID,
 		"trace_id":       w.traceID,
@@ -455,17 +553,23 @@ func (w *NRMessageStreamWrapper) recordCustomEvent() {
 		"ingest_source":  "Go",
 		"is_response":    true,
 	}
+	if requestID != "" {
+		respData["request_id"] = requestID
+	}
 	if recordContent && responseText != "" {
 		respData["content"] = responseText
 	}
 	if tokens, ok := w.app.InvokeLLMTokenCountCallback(model, responseText); ok {
 		respData["token_count"] = tokens
+	} else if w.usage.output > 0 {
+		// No user callback: fall back to the API-reported output token count.
+		respData["token_count"] = w.usage.output
 	}
 	w.appendCustomAttrs(respData)
 	w.app.RecordCustomEvent("LlmChatCompletionMessage", respData)
 }
 
-func (w *NRMessageStreamWrapper) appendCustomAttrs(data map[string]interface{}) {
+func (w *NRMessageStreamWrapper) appendCustomAttrs(data map[string]any) {
 	for k, v := range w.customAttributes {
 		data[k] = v
 	}
