@@ -63,6 +63,10 @@ type AddSpanEventEventToTransactioner interface {
 	AddSpanEventEventToTransaction(name string, start time.Time, attrs any)
 }
 
+type ApplicationIsUntruncatedAttribute interface {
+	IsUntruncatedAttribute(key string) bool
+}
+
 // AddAgentSpanAttribute allows instrumentation packages to add span attributes.
 func AddAgentSpanAttribute(txn interface{}, key string, val string) {
 	if aa, ok := txn.(AddAgentSpanAttributer); ok {
@@ -110,4 +114,11 @@ func AddOTelSpanIDToSegment(thd interface{}, otelSpanID string, startTime any) {
 	if aa, ok := thd.(AddOTelSpanIDToSegmenter); ok {
 		aa.AddOTelSpanIDToSegment(otelSpanID, startTime)
 	}
+}
+
+func IsUntruncatedAttribute(pvt interface{}, key string) bool {
+	if app, ok := pvt.(ApplicationIsUntruncatedAttribute); ok {
+		return app.IsUntruncatedAttribute(key)
+	}
+	return false
 }
