@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -680,6 +681,14 @@ func (app *app) Consume(id internal.AgentRunID, data harvestable) {
 	case app.dataChan <- appData{id, data}:
 	case <-app.shutdownStarted:
 	}
+}
+
+func (app *app) IsUntruncatedAttribute(key string) bool {
+	run, _ := app.getState()
+	if run == nil || run.Reply == nil {
+		return false
+	}
+	return slices.Contains(run.Reply.GenAI.UntruncatedAttributes, key)
 }
 
 func (app *app) ExpectCustomEvents(t internal.Validator, want []internal.WantEvent) {

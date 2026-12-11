@@ -122,6 +122,10 @@ func AddOTelSpanIDToSegment(seg nrSegment, spanID string) {
 	internal.AddOTelSpanIDToSegment(st.Private, spanID, st)
 }
 
+func IsUntruncatedAttribute(app *newrelic.Application, key string) bool {
+	return internal.IsUntruncatedAttribute(app.Private, key)
+}
+
 // This code below is used for testing and is based on the similar code in internal_test.go in
 // the newrelic package. That code is not exported, though, and we frequently need something similar
 // for integration packages, so it is copied here.
