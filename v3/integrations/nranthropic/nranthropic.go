@@ -60,7 +60,8 @@ func requestIDFrom(httpResp *http.Response, err error) string {
 			return id
 		}
 	}
-	if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
+	var apiErr *anthropic.Error
+	if errors.As(err, &apiErr) {
 		return apiErr.RequestID
 	}
 	return ""
@@ -68,7 +69,8 @@ func requestIDFrom(httpResp *http.Response, err error) string {
 
 func errorAttributes(completionID string, err error) map[string]any {
 	attrs := map[string]any{"completion_id": completionID}
-	if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
+	var apiErr *anthropic.Error
+	if errors.As(err, &apiErr) {
 		attrs["http.statusCode"] = apiErr.StatusCode
 		if code := string(apiErr.Type()); code != "" {
 			attrs["error.code"] = code
