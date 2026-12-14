@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -1424,6 +1425,12 @@ func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
 
 	thd.thread.AddUserSpanAttribute(key, val)
 	return nil
+}
+
+// isUntruncatedAttribute reports whether the connect reply lists key as a
+// gen_ai span attribute whose value must not be truncated.
+func (thd *thread) isUntruncatedAttribute(key string) bool {
+	return slices.Contains(thd.Reply.GenAI.UntruncatedAttributes, key)
 }
 
 func (thd *thread) AddSpanEventEventToTransaction(name string, start time.Time, attrs any) {
