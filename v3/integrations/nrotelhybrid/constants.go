@@ -26,6 +26,10 @@ const (
 	AttrHTTPRequestMethod      = "http.request.method"       // OTEL HTTP Client v1.23
 	AttrURLFull                = "url.full"                  // OTEL HTTP Client v1.23
 
+	AttrHTTPRoute   = "http.route"    // OTEL HTTP Server v1.20/v1.23
+	AttrNetHostName = "net.host.name" // OTEL HTTP Server v1.20
+	AttrNetHostPort = "net.host.port" // OTEL HTTP Server v1.20
+
 	AttrDBSystemName     = "db.system.name"     // OTEL DB Client v1.25 (DB/Redis/Mongo)
 	AttrDBNamespace      = "db.namespace"       // OTEL DB Client v1.25 (DB/Mongo)
 	AttrDBCollectionName = "db.collection.name" // OTEL DB Client v1.25 (DB/Redis/Mongo)
@@ -67,6 +71,8 @@ const (
 	NRHTTPStatusCode = "http.statusCode"
 	NRHTTPStatusText = "http.statusText"
 	NRProcedure      = "procedure"
+	NRRequestMethod  = "request.method"
+	NRHTTPRoute      = "http.route"
 	NRHTTPUrl        = "http.url"
 	NRHost           = "host"
 	NRPort           = "port"
@@ -101,6 +107,22 @@ var OTELToNRHTTPAttributeMap = map[string]string{
 	AttrURLFull:                NRHTTPUrl,
 	AttrNetPeerName:            NRHost,
 	AttrNetPeerPort:            NRPort,
+}
+
+// OTELToNRHTTPServerAttributeMap maps OTel HTTP server attribute keys to their
+// NR attribute equivalents (OTel HTTP Server v1.20 and v1.23).
+var OTELToNRHTTPServerAttributeMap = map[string]string{
+	// OTEL HTTP Server v1.23
+	AttrHTTPResponseStatusCode: NRHTTPStatusCode,
+	AttrHTTPRequestMethod:      NRRequestMethod,
+	AttrServerPort:             NRPort,
+	AttrHTTPRoute:              NRHTTPRoute,
+	AttrServerAddress:          NRHost,
+	// OTEL HTTP Server v1.20
+	AttrHTTPStatusCode: NRHTTPStatusCode,
+	AttrHTTPMethod:     NRRequestMethod,
+	AttrNetHostPort:    NRPort,
+	AttrNetHostName:    NRHost,
 }
 
 // OTELToNRDBAttributeMap maps OTel DB client attribute keys to their NR

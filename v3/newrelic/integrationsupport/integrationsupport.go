@@ -6,6 +6,7 @@
 package integrationsupport
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/newrelic/go-agent/v3/internal"
@@ -30,11 +31,11 @@ func AddAgentAttribute(txn *newrelic.Transaction, id string, stringVal string, o
 	}
 }
 
-func AddUserRootSpanAttribute(txn *newrelic.Transaction, key string, val any) {
+func AddUserRootSpanAttribute(txn *newrelic.Transaction, key string, val any) error {
 	if txn == nil {
-		return
+		return fmt.Errorf("no transaction found")
 	}
-	internal.AddUserRootSpanAttribute(txn.Private, key, val)
+	return internal.AddUserRootSpanAttribute(txn.Private, key, val)
 }
 
 // AddAgentAttributeToSegment adds a span attribute to the span of the given
