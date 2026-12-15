@@ -1387,6 +1387,13 @@ func (thd *thread) AddAgentSpanAttribute(key string, val string) {
 	thd.thread.AddAgentSpanAttribute(key, val)
 }
 
+func (thd *thread) AddUserRootSpanAttribute(key string, val any) {
+	const op = "add user attribute to root span"
+
+	// lock underlying occurs within function
+	thd.logAPIError(thd.txn.addUserRootSpanAttribute(key, val), op, nil)
+}
+
 // AddAgentSpanAttributeAt adds an agent attribute to the span identified by
 // startTime (a SegmentStartTime) instead of the top of the stack.
 func (thd *thread) AddAgentSpanAttributeAt(key string, val string, otherVal interface{}, startTime any) {
@@ -1533,7 +1540,7 @@ func (txn *txn) AddAgentAttribute(name string, stringVal string, otherVal interf
 	txn.Attrs.Agent.Add(name, stringVal, otherVal)
 }
 
-func (txn *txn) AddUserRootSpanAttribute(key string, val any) error {
+func (txn *txn) addUserRootSpanAttribute(key string, val any) error {
 	txn.Lock()
 	defer txn.Unlock()
 	if txn.Config.HighSecurity {

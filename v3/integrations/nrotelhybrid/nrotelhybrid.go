@@ -387,9 +387,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 
 		switch {
 		case p.txn != nil:
-			for _, attr := range p.Attributes() {
-				integrationsupport.AddUserRootSpanAttribute(p.txn, string(attr.Key), extractAttributeValue(attr.Value))
-			}
+			p.addRootSpanAttributes(p.Attributes())
 			if hasErr {
 				p.txn.NoticeError(nrErr)
 			}
@@ -515,7 +513,7 @@ func isTransaction(kind oteltrace.SpanKind, parent oteltrace.SpanContext, newRoo
 	}
 }
 
-func (p *hybridSpan) addRootSpanAttributes(txn *newrelic.Transaction, attributes []attribute.KeyValue) {
+func (p *hybridSpan) addRootSpanAttributes(attributes []attribute.KeyValue) {
 	// Only web (server) and consumer spans have a spec mapping for the root
 	// span.  Any other transaction-starting span keeps its OTel keys, and
 	// checkMap returns false for a nil map.
@@ -531,7 +529,7 @@ func (p *hybridSpan) addRootSpanAttributes(txn *newrelic.Transaction, attributes
 		if nrKey, ok := checkMap(attr.Key, attrMap); ok {
 			key = nrKey
 		}
-		integrationsupport.AddUserRootSpanAttribute(txn, key, extractAttributeValue(attr.Value))
+		integrationsupport.AddUserRootSpanAttribute(p.txn, key, extractAttributeValue(attr.Value))
 	}
 }
 

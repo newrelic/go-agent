@@ -4,7 +4,6 @@
 package internal
 
 import (
-	"fmt"
 	"io"
 	"time"
 )
@@ -38,7 +37,7 @@ type AddAgentSpanAttributer interface {
 }
 
 type AddUserRootSpanAttributer interface {
-	AddUserRootSpanAttribute(key string, val any) error
+	AddUserRootSpanAttribute(key string, val any)
 }
 
 // AddAgentSpanAtAttributer should be implemented by the thread held in
@@ -75,11 +74,10 @@ func AddAgentSpanAttribute(txn interface{}, key string, val string) {
 	}
 }
 
-func AddUserRootSpanAttribute(txn any, key string, val any) error {
+func AddUserRootSpanAttribute(txn any, key string, val any) {
 	if aa, ok := txn.(AddUserRootSpanAttributer); ok {
-		return aa.AddUserRootSpanAttribute(key, val)
+		aa.AddUserRootSpanAttribute(key, val)
 	}
-	return fmt.Errorf("unable to deterimne underlying transaction")
 }
 
 // AddAgentSpanAttributeAt adds a span attribute to the span identified by
