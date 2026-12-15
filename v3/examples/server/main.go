@@ -460,7 +460,7 @@ func main() {
 		newrelic.ConfigAppLogForwardingEnabled(true),
 		newrelic.ConfigCodeLevelMetricsEnabled(true),
 		newrelic.ConfigCodeLevelMetricsPathPrefix("go-agent/v3"),
-		newrelic.ConfigProfilingEnabled(false),
+		newrelic.ConfigProfilingEnabled(true),
 		newrelic.ConfigCustomInsightsEventsMaxSamplesStored(500000),
 		newrelic.ConfigProfilingInclude(
 			newrelic.ProfilingTypeCPU|
