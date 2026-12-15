@@ -17,7 +17,7 @@ import (
 // the instrumented application's code.
 const defaultAgentProjectRoot = "github.com/newrelic/go-agent/"
 
-// CodeLocation marks the location of a line of source code for later reference.
+// Deprecated: CodeLocation marks the location of a line of source code for later reference.
 type CodeLocation struct {
 	// LineNo is the line number within the source file.
 	LineNo int
@@ -30,7 +30,7 @@ type CodeLocation struct {
 	FilePath string
 }
 
-// CachedCodeLocation provides storage for the code location computed such that
+// Deprecated: CachedCodeLocation provides storage for the code location computed such that
 // the discovery of the code location is only done once; thereafter the cached
 // value is available for use.
 //
@@ -47,7 +47,7 @@ type CachedCodeLocation struct {
 	err      error
 }
 
-// Err returns the error condition encountered when trying to determine
+// Deprecated: Err returns the error condition encountered when trying to determine
 // the code location being cached, if any.
 func (c *CachedCodeLocation) Err() error {
 	if c == nil {
@@ -56,14 +56,14 @@ func (c *CachedCodeLocation) Err() error {
 	return c.err
 }
 
-// IsValid returns true if the cache value was correctly initialized
+// Deprecated: IsValid returns true if the cache value was correctly initialized
 // (as by, for example, NewCachedCodeLocation), and therefore can be
 // used to cache code location values. Otherwise it cannot be used.
 func (c *CachedCodeLocation) IsValid() bool {
 	return c != nil && c.once != nil
 }
 
-// NewCachedCodeLocation returns a pointer to a newly-created
+// Deprecated: NewCachedCodeLocation returns a pointer to a newly-created
 // CachedCodeLocation value, suitable for use with the methods
 // defined for that type.
 func NewCachedCodeLocation() *CachedCodeLocation {
@@ -87,12 +87,12 @@ type traceOptSet struct {
 // intentionally generic in case we apply these to other kinds of traces in the future.)
 type TraceOption func(*traceOptSet)
 
-// WithCodeLocation adds an explicit CodeLocation value
+// Deprecated: WithCodeLocation adds an explicit CodeLocation value
 // to report for the Code Level Metrics attached to a trace.
 // This is probably a value previously obtained by calling
 // ThisCodeLocation().
 //
-// Deprecated: This function requires the caller to do the work
+// This function requires the caller to do the work
 // up-front to calculate the code location, which may be a waste
 // of effort if code level metrics happens to be disabled. Instead,
 // use the WithCodeLocationCallback function.
@@ -102,7 +102,7 @@ func WithCodeLocation(loc *CodeLocation) TraceOption {
 	}
 }
 
-// WithCodeLocationCallback adds a callback function which the agent
+// Deprecated: WithCodeLocationCallback adds a callback function which the agent
 // will call if it needs to report the code location with an explicit
 // value provided by the caller. This will only be called if code
 // level metrics is enabled, saving unnecessary work if those metrics
@@ -120,7 +120,7 @@ func WithCodeLocationCallback(locf func() *CodeLocation) TraceOption {
 	}
 }
 
-// WithIgnoredPrefix indicates that the code location reported
+// Deprecated: WithIgnoredPrefix indicates that the code location reported
 // for Code Level Metrics should be the first function in the
 // call stack that does not begin with the given string (or any of the given strings if more than one are given). This
 // string is matched against the entire fully-qualified function
@@ -164,7 +164,7 @@ func WithIgnoredPrefixes(prefix ...string) TraceOption {
 	}
 }
 
-// WithPathPrefix overrides the list of source code path prefixes
+// Deprecated: WithPathPrefix overrides the list of source code path prefixes
 // used to trim source file pathnames, providing a new set of one
 // or more path prefixes to use for this trace only.
 // If no strings are given, the configured defaults will be used.
@@ -176,7 +176,7 @@ func WithPathPrefix(prefix ...string) TraceOption {
 	}
 }
 
-// WithPathPrefixes overrides the list of source code path prefixes
+// Deprecated: WithPathPrefixes overrides the list of source code path prefixes
 // used to trim source file pathnames, providing a new set of one
 // or more path prefixes to use for this trace only.
 // If no strings are given, the configured defaults will be used.
@@ -186,7 +186,7 @@ func WithPathPrefixes(prefix ...string) TraceOption {
 	}
 }
 
-// WithoutCodeLevelMetrics suppresses the collection and reporting
+// Deprecated: WithoutCodeLevelMetrics suppresses the collection and reporting
 // of Code Level Metrics for this trace. This helps avoid the overhead
 // of collecting that information if it's not needed for certain traces.
 func WithoutCodeLevelMetrics() TraceOption {
@@ -195,7 +195,7 @@ func WithoutCodeLevelMetrics() TraceOption {
 	}
 }
 
-// WithCodeLevelMetrics includes this trace in code level metrics even if
+// Deprecated: WithCodeLevelMetrics includes this trace in code level metrics even if
 // it would otherwise not be (for example, if it would be out of the configured
 // scope setting). This will never cause code level metrics to be reported if
 // CLM were explicitly disabled (e.g. by CLM being globally off or if WithoutCodeLevelMetrics
@@ -206,7 +206,7 @@ func WithCodeLevelMetrics() TraceOption {
 	}
 }
 
-// WithThisCodeLocation is equivalent to calling WithCodeLocation, referring
+// Deprecated: WithThisCodeLocation is equivalent to calling WithCodeLocation, referring
 // to the point in the code where the WithThisCodeLocation call is being made.
 // This can be helpful, for example, when the actual code invocation which starts
 // a transaction or other kind of trace is originating from a framework or other
@@ -216,7 +216,7 @@ func WithThisCodeLocation() TraceOption {
 	return WithCodeLocation(ThisCodeLocation())
 }
 
-// WithThisCodeLocation is equivalent to the standalone WithThisCodeLocation
+// Deprecated: WithThisCodeLocation is equivalent to the standalone WithThisCodeLocation
 // TraceOption, but uses the cached value in its receiver to ensure that the
 // overhead of computing the code location is only performed the first time
 // it is invoked for each instance of the receiver variable.
@@ -224,7 +224,7 @@ func (c *CachedCodeLocation) WithThisCodeLocation() TraceOption {
 	return WithCodeLocation(c.ThisCodeLocation())
 }
 
-// FunctionLocation is like ThisCodeLocation, but takes as its parameter
+// Deprecated: FunctionLocation is like ThisCodeLocation, but takes as its parameter
 // a function value. It will report the code-level metrics information for
 // that function if that is possible to do. It returns an error if it
 // was not possible to get a code location from the parameter passed to it.
@@ -254,7 +254,7 @@ func FunctionLocation(functions ...interface{}) (*CodeLocation, error) {
 	return nil, errors.New("could not find code location for function")
 }
 
-// FunctionLocation works identically to the stand-alone FunctionLocation function,
+// Deprecated: FunctionLocation works identically to the stand-alone FunctionLocation function,
 // in that it determines the souce code location of the named function, returning
 // a pointer to a CodeLocation value which represents that location, or an error value
 // if it was unable to find a valid code location for the provided value. However,
@@ -278,7 +278,7 @@ func (c *CachedCodeLocation) FunctionLocation(functions ...interface{}) (*CodeLo
 	return c.location, c.err
 }
 
-// WithFunctionLocation is like WithThisCodeLocation, but uses the
+// Deprecated: WithFunctionLocation is like WithThisCodeLocation, but uses the
 // function value(s) passed as the location to report. Unlike FunctionLocation,
 // this does not report errors explicitly. If it is unable to use the
 // value passed to find a code location, it will do nothing.
@@ -291,7 +291,7 @@ func WithFunctionLocation(functions ...interface{}) TraceOption {
 	}
 }
 
-// WithFunctionLocation works like the standalone function WithFunctionLocation,
+// Deprecated: WithFunctionLocation works like the standalone function WithFunctionLocation,
 // but it stores a copy of the function's location in its receiver the first time
 // it is used. Subsequently that cached value will be used instead of computing
 // the source code location every time.
@@ -308,7 +308,7 @@ func (c *CachedCodeLocation) WithFunctionLocation(functions ...interface{}) Trac
 	}
 }
 
-// WithDefaultFunctionLocation is like WithFunctionLocation but will only
+// Deprecated: WithDefaultFunctionLocation is like WithFunctionLocation but will only
 // evaluate the location of the function if nothing that came before it
 // set a code location first. This is useful, for example, if you want to
 // provide a default code location value to be used but not pay the overhead
@@ -323,7 +323,7 @@ func WithDefaultFunctionLocation(functions ...interface{}) TraceOption {
 	}
 }
 
-// WithDefaultFunctionLocation works like the standalone WithDefaultFunctionLocation function,
+// Deprecated: WithDefaultFunctionLocation works like the standalone WithDefaultFunctionLocation function,
 // except that it takes a CachedCodeLocation receiver which will
 // be used to cache the source code location of the function value.
 //
@@ -378,7 +378,7 @@ func withPreparedOptions(newOptions *traceOptSet) TraceOption {
 	}
 }
 
-// ThisCodeLocation returns a CodeLocation value referring to
+// Deprecated: ThisCodeLocation returns a CodeLocation value referring to
 // the place in your code that it was invoked.
 //
 // With no arguments (or if passed a 0 value), it returns the location
@@ -463,7 +463,7 @@ func thisCodeLocationCommon(skip int, skipInternal bool) *CodeLocation {
 	return &loc
 }
 
-// ThisCodeLocation works identically to the stand-alone ThisCodeLocation function,
+// Deprecated: ThisCodeLocation works identically to the stand-alone ThisCodeLocation function,
 // in that it determines the souce code location from whence it was called, returning
 // a pointer to a CodeLocation value which represents that location. However,
 // unlike the stand-alone function, this stores the result in the CachedCodeLocation receiver;

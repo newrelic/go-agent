@@ -646,8 +646,11 @@ type Config struct {
 	// error if it is set.
 	Error error
 
-	// CodeLevelMetrics contains fields which control the collection and reporting
+	// DEPRECATED: CodeLevelMetrics contains fields which control the collection and reporting
 	// of source code context information associated with telemetry data.
+	//
+	// This feature is now deprecated. It is now OFF by default and will be fully removed
+	// in a future release of the agent.
 	CodeLevelMetrics struct {
 		// Enabling CodeLevelMetrics will include source code context information
 		// as attributes. If this is disabled, no such metrics will be collected
@@ -1049,7 +1052,7 @@ func defaultConfig() Config {
 	c.OpenTelemetry.Traces.Exclude = []string{}
 
 	// Code Level Metrics
-	c.CodeLevelMetrics.Enabled = true
+	c.CodeLevelMetrics.Enabled = false
 	c.CodeLevelMetrics.RedactPathPrefixes = true
 	c.CodeLevelMetrics.RedactIgnoredPrefixes = true
 	c.CodeLevelMetrics.Scope = AllCLM
