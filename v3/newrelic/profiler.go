@@ -24,9 +24,9 @@ import (
 )
 
 const profilingSupportabilityMetricBaseName = "Supportability/Go/Profiling/"
-const profilingSupportabilityMetricEnabled = "enabled"		// value: just record name (enabled|disabled); plus one for each enabled type name
+const profilingSupportabilityMetricEnabled = "enabled" // value: just record name (enabled|disabled); plus one for each enabled type name
 const profilingSupportabilityMetricDisabled = "disabled"
-const profilingSupportabilityMetricDuration = "Duration"	// value: duration profiling ran in milliseconds
+const profilingSupportabilityMetricDuration = "Duration" // value: duration profiling ran in milliseconds
 
 const (
 	profileNilDest byte = iota
@@ -35,7 +35,7 @@ const (
 )
 
 func reportProfilingSupportabilityDisabled(ms *metricTable) {
-		supportMetric(ms, true, profilingSupportabilityMetricBaseName + profilingSupportabilityMetricDisabled)
+	supportMetric(ms, true, profilingSupportabilityMetricBaseName+profilingSupportabilityMetricDisabled)
 }
 
 func createProfilingSupportabilityMetrics(ms *metricTable, id string) {
@@ -45,21 +45,21 @@ func createProfilingSupportabilityMetrics(ms *metricTable, id string) {
 	}
 
 	if !pc.configStateReported {
-		supportMetric(ms, pc.isEnabled, profilingSupportabilityMetricBaseName + profilingSupportabilityMetricEnabled)
-		supportMetric(ms, !pc.isEnabled, profilingSupportabilityMetricBaseName + profilingSupportabilityMetricDisabled)
+		supportMetric(ms, pc.isEnabled, profilingSupportabilityMetricBaseName+profilingSupportabilityMetricEnabled)
+		supportMetric(ms, !pc.isEnabled, profilingSupportabilityMetricBaseName+profilingSupportabilityMetricDisabled)
 		if pc.delayToStop > 0 {
-			ms.addValue(profilingSupportabilityMetricDuration, "", float64(pc.delayToStop) / float64(time.Millisecond), forced)
+			ms.addValue(profilingSupportabilityMetricDuration, "", float64(pc.delayToStop)/float64(time.Millisecond), forced)
 		}
 		titleCaser := cases.Title(language.English)
 		for _, profileType := range pc.selected.Strings() {
-			supportMetric(ms, true, profilingSupportabilityMetricBaseName + titleCaser.String(profileType))
+			supportMetric(ms, true, profilingSupportabilityMetricBaseName+titleCaser.String(profileType))
 		}
 		pc.configStateReported = true
 	}
 
 	if !pc.lastStarted.IsZero() && !pc.durationReported && !pc.isRunning {
 		// the profiler has stopped, but we haven't reported the duration yet. Do it now.
-		ms.addValue(profilingSupportabilityMetricDuration, "", float64(time.Since(pc.lastStarted)) / float64(time.Millisecond), forced)
+		ms.addValue(profilingSupportabilityMetricDuration, "", float64(time.Since(pc.lastStarted))/float64(time.Millisecond), forced)
 		pc.durationReported = true
 	}
 }
@@ -128,22 +128,22 @@ func auditError(audit io.Writer, eventType string, harvestSeq int64, e error, fo
 }
 
 type profilerConfig struct {
-	lock            sync.RWMutex // protects creation of the ticker and access to map
-	segLock         sync.RWMutex // protects access to segment list
-	sampleTicker    *time.Ticker // once made, only read by monitor goroutine
-	cpuReportTicker *time.Ticker // once made, only read by monitor goroutine
-	delayToStart    time.Duration
-	delayToStop     time.Duration
-	isRunning       bool
-	matchSpans      bool
-	selected        ProfilingType // which profiling types we've selected to report
-	auditFile       *os.File      // debugging audit file of profile data (nil for normal production runs)
-	done            chan byte
-	outputDirectory string
-	outputDebug     int
-	ingestSwitch    chan byte
-	outputSwitch    chan string
-	switchResult    chan error
+	lock              sync.RWMutex // protects creation of the ticker and access to map
+	segLock           sync.RWMutex // protects access to segment list
+	sampleTicker      *time.Ticker // once made, only read by monitor goroutine
+	cpuReportTicker   *time.Ticker // once made, only read by monitor goroutine
+	delayToStart      time.Duration
+	delayToStop       time.Duration
+	isRunning         bool
+	matchSpans        bool
+	selected          ProfilingType // which profiling types we've selected to report
+	auditFile         *os.File      // debugging audit file of profile data (nil for normal production runs)
+	done              chan byte
+	outputDirectory   string
+	outputDebug       int
+	ingestSwitch      chan byte
+	outputSwitch      chan string
+	switchResult      chan error
 	blockRate         int
 	mutexRate         int
 	cpuSampleRateHz   int
@@ -154,12 +154,12 @@ type profilerConfig struct {
 	entityGUID        string
 	methodRpmCmd      rpmCmd
 	methodRpmControls rpmControls
-	
+
 	// Supportability Metrics
-	configStateReported bool // we have reported out the config state (enabled, what types we report, configured duration)
-	durationReported    bool // we have reported actual duration time
+	configStateReported bool      // we have reported out the config state (enabled, what types we report, configured duration)
+	durationReported    bool      // we have reported actual duration time
 	lastStarted         time.Time // when did we start the profiler (we need to report actual duration if we stop early)
-	isEnabled           bool // is the feature enabled (copy of configuration switch for supportability metric use)
+	isEnabled           bool      // is the feature enabled (copy of configuration switch for supportability metric use)
 }
 
 func (p *profilerConfig) IsRunning() bool {
