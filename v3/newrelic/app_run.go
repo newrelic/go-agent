@@ -37,6 +37,10 @@ type appRun struct {
 	// creation.
 	harvestConfig harvestConfig
 
+	// harvestMemo contains state information used to optimize the reporting of
+	// the harvest data being reported.
+	harvestState harvestState
+
 	// Error code caches for faster lookups O(1)
 	ignoreErrorCodesCache map[int]bool
 	expectErrorCodesCache map[int]bool
