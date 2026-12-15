@@ -1413,7 +1413,7 @@ func (thd *thread) AddAgentSpanAttributeAt(key string, val string, otherVal inte
 	thd.logAPIError(thd.thread.AddAgentSpanAttributeAt(key, val, otherVal, st), op, nil)
 }
 
-func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
+func (thd *thread) AddUserSpanAttribute(key string, val interface{}, untruncated bool) error {
 	txn := thd.txn
 	txn.Lock()
 	defer txn.Unlock()
@@ -1430,7 +1430,7 @@ func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
 		return errSecurityPolicy
 	}
 
-	thd.thread.AddUserSpanAttribute(key, val)
+	thd.thread.AddUserSpanAttribute(key, val, untruncated)
 	return nil
 }
 
@@ -1540,6 +1540,7 @@ func (txn *txn) AddAgentAttribute(name string, stringVal string, otherVal interf
 	txn.Attrs.Agent.Add(name, stringVal, otherVal)
 }
 
+// NOTE: Do not call from anywhere that holds a txn.Lock() already
 func (txn *txn) addUserRootSpanAttribute(key string, val any) error {
 	txn.Lock()
 	defer txn.Unlock()
@@ -1555,11 +1556,9 @@ func (txn *txn) addUserRootSpanAttribute(key string, val any) error {
 		return errAlreadyEnded
 	}
 	if slices.Contains(txn.Reply.GenAI.UntruncatedAttributes, key) {
-		addUserAttributeUnlimitedSize(txn.Attrs, key, val, destSpan)
-		return nil
+		return addUserAttributeUnlimitedSize(txn.Attrs, key, val, destSpan)
 	}
-	addUserAttribute(txn.Attrs, key, val, destSpan)
-	return nil
+	return addUserAttribute(txn.Attrs, key, val, destSpan)
 }
 
 func (thd *thread) GetTraceMetadata() (metadata TraceMetadata) {

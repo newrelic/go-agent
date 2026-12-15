@@ -252,9 +252,15 @@ func (m spanAttributeMap) copy() spanAttributeMap {
 
 func (m *spanAttributeMap) addUserAttrs(attrs map[string]userAttribute) {
 	for key, val := range attrs {
-		if val.dests&destSpan > 0 {
-			addAttr(m, key, val.value)
+		if val.dests&destSpan == 0 {
+			continue
 		}
+		if s, ok := val.value.(string); ok && val.untruncated {
+			// Skip the attributeValueLengthLimit cut in addString.
+			m.add(key, stringJSONWriter(s))
+			continue
+		}
+		addAttr(m, key, val.value)
 	}
 }
 
@@ -416,13 +422,14 @@ func (thread *tracingThread) AddAgentSpanAttributeAt(key, val string, otherVal i
 }
 
 // AddUserSpanAttribute allows custom attributes to be added to spans.
-func (thread *tracingThread) AddUserSpanAttribute(key string, val any) {
+func (thread *tracingThread) AddUserSpanAttribute(key string, val any, untruncated bool) {
 	if len(thread.stack) > 0 {
 		userAttributes := &thread.stack[len(thread.stack)-1].userAttributes
 		userAttributes.addUserAttrs(map[string]userAttribute{
 			key: {
-				value: val,
-				dests: destAll,
+				value:       val,
+				dests:       destAll,
+				untruncated: untruncated,
 			},
 		})
 	}
