@@ -1533,6 +1533,28 @@ func (txn *txn) AddAgentAttribute(name string, stringVal string, otherVal interf
 	txn.Attrs.Agent.Add(name, stringVal, otherVal)
 }
 
+func (txn *txn) AddUserRootSpanAttribute(key string, val any) error {
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.Config.HighSecurity {
+		return errHighSecurityEnabled
+	}
+
+	if !txn.Reply.SecurityPolicies.CustomParameters.Enabled() {
+		return errSecurityPolicy
+	}
+
+	if txn.finished {
+		return errAlreadyEnded
+	}
+	if slices.Contains(txn.Reply.GenAI.UntruncatedAttributes, key) {
+		addUserAttributeUnlimitedSize(txn.Attrs, key, val, destSpan)
+		return nil
+	}
+	addUserAttribute(txn.Attrs, key, val, destSpan)
+	return nil
+}
+
 func (thd *thread) GetTraceMetadata() (metadata TraceMetadata) {
 	txn := thd.txn
 	txn.Lock()

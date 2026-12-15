@@ -36,6 +36,10 @@ type AddAgentSpanAttributer interface {
 	AddAgentSpanAttribute(key string, val string)
 }
 
+type AddUserRootSpanAttributer interface {
+	AddUserRootSpanAttribute(key string, val any)
+}
+
 // AddAgentSpanAtAttributer should be implemented by the thread held in
 // SegmentStartTime.Private. startTime is a newrelic.SegmentStartTime; it is
 // typed any because this package cannot import newrelic (import cycle).
@@ -67,6 +71,12 @@ type AddSpanEventEventToTransactioner interface {
 func AddAgentSpanAttribute(txn interface{}, key string, val string) {
 	if aa, ok := txn.(AddAgentSpanAttributer); ok {
 		aa.AddAgentSpanAttribute(key, val)
+	}
+}
+
+func AddUserRootSpanAttribute(txn any, key string, val any) {
+	if aa, ok := txn.(AddUserRootSpanAttributer); ok {
+		aa.AddUserRootSpanAttribute(key, val)
 	}
 }
 

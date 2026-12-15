@@ -442,7 +442,17 @@ func validateFloat(v float64, key string) error {
 
 // addUserAttribute adds a user attribute.
 func addUserAttribute(a *attributes, key string, val interface{}, d destinationSet) error {
-	val, err := validateUserAttribute(key, val)
+	return addUserAttributeWith(a, key, val, d, validateUserAttribute)
+}
+
+// addUserAttributeUnlimitedSize adds a user attribute without truncating
+// string values.
+func addUserAttributeUnlimitedSize(a *attributes, key string, val interface{}, d destinationSet) error {
+	return addUserAttributeWith(a, key, val, d, validateUserAttributeUnlimitedSize)
+}
+
+func addUserAttributeWith(a *attributes, key string, val interface{}, d destinationSet, validate func(string, interface{}) (interface{}, error)) error {
+	val, err := validate(key, val)
 	if nil != err {
 		return err
 	}
