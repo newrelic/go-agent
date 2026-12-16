@@ -6,6 +6,7 @@ require (
 	github.com/google/pprof v0.0.0-20260802141513-ef3492d7dac3
 	github.com/nsf/jsondiff v0.0.0-20260207060731-8e8d90c4c0ac
 	go.opentelemetry.io/otel/log v1.47.0
+	golang.org/x/text v0.37.0
 	google.golang.org/grpc v1.83.1
 	google.golang.org/protobuf v1.36.11
 )

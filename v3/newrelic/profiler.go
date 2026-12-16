@@ -19,13 +19,50 @@ import (
 	"unicode"
 
 	"github.com/google/pprof/profile"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
+
+const profilingSupportabilityMetricBaseName = "Supportability/Go/Profiling/"
+const profilingSupportabilityMetricEnabled = "enabled" // value: just record name (enabled|disabled); plus one for each enabled type name
+const profilingSupportabilityMetricDisabled = "disabled"
+const profilingSupportabilityMetricDuration = "Duration" // value: duration profiling ran in milliseconds
 
 const (
 	profileNilDest byte = iota
 	profileLocalFile
 	profileIngestPPROF
 )
+
+func reportProfilingSupportabilityDisabled(ms *metricTable) {
+	supportMetric(ms, true, profilingSupportabilityMetricBaseName+profilingSupportabilityMetricDisabled)
+}
+
+func createProfilingSupportabilityMetrics(ms *metricTable, id string) {
+	pc, err := findProfiler(id, false)
+	if err != nil {
+		return
+	}
+
+	if !pc.configStateReported {
+		supportMetric(ms, pc.isEnabled, profilingSupportabilityMetricBaseName+profilingSupportabilityMetricEnabled)
+		supportMetric(ms, !pc.isEnabled, profilingSupportabilityMetricBaseName+profilingSupportabilityMetricDisabled)
+		if pc.delayToStop > 0 {
+			ms.addValue(profilingSupportabilityMetricDuration, "", float64(pc.delayToStop)/float64(time.Millisecond), forced)
+		}
+		titleCaser := cases.Title(language.English)
+		for _, profileType := range pc.selected.Strings() {
+			supportMetric(ms, true, profilingSupportabilityMetricBaseName+titleCaser.String(profileType))
+		}
+		pc.configStateReported = true
+	}
+
+	if !pc.lastStarted.IsZero() && !pc.durationReported && !pc.isRunning {
+		// the profiler has stopped, but we haven't reported the duration yet. Do it now.
+		ms.addValue(profilingSupportabilityMetricDuration, "", float64(time.Since(pc.lastStarted))/float64(time.Millisecond), forced)
+		pc.durationReported = true
+	}
+}
 
 type profilerAuditRecord struct {
 	EventType  string         `json:"event_type"`
@@ -90,109 +127,23 @@ func auditError(audit io.Writer, eventType string, harvestSeq int64, e error, fo
 	}
 }
 
-// EXP:CPUSPAN
-// This code has been deprecated and removed prior to public preview.
-// It was part of an earlier experiment and has been superceded by a newer implementation
-// approach. It is expected to be removed entirely for general availability.
-//
-// pfofileSpanData holds each active transaction we noticed happening while we were doing
-// CPU profiling. We hold onto these in a cache until we report out the CPU profiles we
-// collect and know we've attached these to the outgoing samples that were collected at the
-// same time frames the transactions were active.
-// We have to cache them away because the CPU profiler runs asynchronously (and in a totally
-// different system facility) from us, and we'll collect its output later, possibly after these
-// transactions have finished.
-//
-// The combination of TimeNanos+TxnID must be unique within the cache of span data we're holding.
-// The data are kept ordered by that combination of values as well. "TxnID" here is somewhat
-// arbitrary and for our purposes is created (by us here) from the transaction name and internal
-// ID if possible, and from the memory object pointer as a last resort.
-//type profileSpanData struct {
-//	TimeNanos     int64  // nanoseconds on clock of span start since Jan 1 1970 UTC
-//	DurationNanos int64  // nanoseconds span was alive or 0 if still running
-//	TxnID         string // transaction ID
-//	TxnName       string // transaction Name
-//	SpanID        string // trace spanID
-//	TraceID       string // trace traceID
-//}
-//
-//// Derive our unique key from transaction pointer
-//func profileSpanDataID(txn *Transaction) string {
-//	TxnID := txn.thread.TxnID + ":" + txn.Name()
-//	if TxnID == ":" {
-//		TxnID = fmt.Sprintf("TXN<%v>", txn)
-//	}
-//
-//	return strings.Map(func(s rune) rune {
-//		if unicode.IsSpace(s) {
-//			return '_'
-//		}
-//		return s
-//	}, TxnID)
-//}
-//
-//// Return a new profileSpanData value from an existing transaction, start time, and associated
-//// TraceMetadata, ready to use in our cache.
-//func profileSpanDataFromTxn(txn *Transaction) profileSpanData {
-//	md := txn.GetTraceMetadata()
-//	return profileSpanData{
-//		TimeNanos: txn.thread.Start.UnixNano(),
-//		TxnID:     profileSpanDataID(txn),
-//		TxnName:   txn.Name(),
-//		SpanID:    md.SpanID,
-//		TraceID:   md.TraceID,
-//	}
-//}
-//
-//// End records the end time of a profileSpanData value in our cache, possibly also
-//// updating the TraceMetadata (in case that's changed or in case it wasn't available
-//// at the time the transaction was first created).
-//func (sd *profileSpanData) End(duration time.Duration, md TraceMetadata) {
-//	sd.DurationNanos = duration.Nanoseconds()
-//
-//	// Force non-zero just in case somehow the span lasted less than a nanosecond, since
-//	// zero here means it's still running.
-//	if sd.DurationNanos == 0 {
-//		sd.DurationNanos = 1
-//	}
-//
-//	// Only update the metadata if what is passed to this method actually has new data
-//	if md.SpanID != "" && sd.SpanID != md.SpanID {
-//		sd.SpanID = md.SpanID
-//	}
-//	if md.TraceID != "" && sd.TraceID != md.TraceID {
-//		sd.TraceID = md.TraceID
-//	}
-//}
-//
-//// LessThan takes a pair of profileSpanData values and returns True if the first of them
-//// is less than the second. This is used by the btree library to order the cache data and
-//// to iterate over and search through them.
-//func PSDLessThan(a, b profileSpanData) bool {
-//	if a.TimeNanos != b.TimeNanos {
-//		return a.TimeNanos < b.TimeNanos
-//	}
-//	return a.TxnID < b.TxnID
-//}
-
 type profilerConfig struct {
-	lock            sync.RWMutex // protects creation of the ticker and access to map
-	segLock         sync.RWMutex // protects access to segment list
-	sampleTicker    *time.Ticker // once made, only read by monitor goroutine
-	cpuReportTicker *time.Ticker // once made, only read by monitor goroutine
-	delayToStart    time.Duration
-	delayToStop     time.Duration
-	isRunning       bool
-	matchSpans      bool
-	selected        ProfilingType // which profiling types we've selected to report
-	auditFile       *os.File      // debugging audit file of profile data (nil for normal production runs)
-	done            chan byte
-	outputDirectory string
-	outputDebug     int
-	ingestSwitch    chan byte
-	outputSwitch    chan string
-	switchResult    chan error
-	//EXP:CPUSPAN	spanCache         *btree.BTreeG[profileSpanData]
+	lock              sync.RWMutex // protects creation of the ticker and access to map
+	segLock           sync.RWMutex // protects access to segment list
+	sampleTicker      *time.Ticker // once made, only read by monitor goroutine
+	cpuReportTicker   *time.Ticker // once made, only read by monitor goroutine
+	delayToStart      time.Duration
+	delayToStop       time.Duration
+	isRunning         bool
+	matchSpans        bool
+	selected          ProfilingType // which profiling types we've selected to report
+	auditFile         *os.File      // debugging audit file of profile data (nil for normal production runs)
+	done              chan byte
+	outputDirectory   string
+	outputDebug       int
+	ingestSwitch      chan byte
+	outputSwitch      chan string
+	switchResult      chan error
 	blockRate         int
 	mutexRate         int
 	cpuSampleRateHz   int
@@ -203,6 +154,12 @@ type profilerConfig struct {
 	entityGUID        string
 	methodRpmCmd      rpmCmd
 	methodRpmControls rpmControls
+
+	// Supportability Metrics
+	configStateReported bool      // we have reported out the config state (enabled, what types we report, configured duration)
+	durationReported    bool      // we have reported actual duration time
+	lastStarted         time.Time // when did we start the profiler (we need to report actual duration if we stop early)
+	isEnabled           bool      // is the feature enabled (copy of configuration switch for supportability metric use)
 }
 
 func (p *profilerConfig) IsRunning() bool {
@@ -214,6 +171,10 @@ func (p *profilerConfig) IsRunning() bool {
 func (p *profilerConfig) SetRunning(state bool) {
 	p.lock.Lock()
 	p.isRunning = state
+	if state {
+		p.lastStarted = time.Now()
+		p.durationReported = false
+	}
 	p.lock.Unlock()
 }
 
@@ -233,6 +194,7 @@ func (a *app) UpdateProfiler() {
 		a.profiler.methodRpmCmd.MaxPayloadSize = reply.Reply.MaxPayloadSizeInBytes
 		a.profiler.methodRpmCmd.MethodParams = make(map[string]string)
 		a.profiler.lock.Unlock()
+		registerProfiler(a.profiler.methodRpmCmd.RunID, &a.profiler)
 		if a.run != nil && a.profiler.ableToSend() && !a.run.Config.Profiling.Enabled {
 			// we got disabled, probably from server-side config
 			a.Info("shutting down profiler due to configuration change", nil)
@@ -240,7 +202,51 @@ func (a *app) UpdateProfiler() {
 			return
 		}
 	}
+
+	if a.config.Profiling.Enabled != a.profiler.isEnabled {
+		a.profiler.isEnabled = a.config.Profiling.Enabled
+		a.profiler.configStateReported = false
+	}
 }
+
+// If an internal routine that's not called from the app object and thus doesn't have enough context
+// to find the profiler on its own (say, for example, the harvester) needs to locate the running profiler
+// instance, it can do so by calling this function. We do this so that we avoid assuming there will be only
+// one running with a global pointer to it. We can have an arbitrary number of these (in theory, anyway,
+// if not necessary a practical reason to do so), associated with their run IDs. If strict is false, and
+// we can't find the exact profiler we're looking for but we can find a profiler, we'll fall back to
+// returning what we can find instead of an error.
+func findProfiler(agentRunID string, strict bool) (*profilerConfig, error) {
+	profilerRegistryLock.Lock()
+	defer profilerRegistryLock.Unlock()
+	if pc, ok := registeredProfilerConfigs[agentRunID]; ok {
+		return pc, nil
+	}
+	if len(registeredProfilerConfigs) > 0 && !strict {
+		for _, pc := range registeredProfilerConfigs {
+			return pc, nil
+		}
+	}
+	return nil, fmt.Errorf("no profiler found for the specified agent run ID")
+}
+
+func registerProfiler(agentRunID string, pc *profilerConfig) {
+	profilerRegistryLock.Lock()
+	defer profilerRegistryLock.Unlock()
+	if registeredProfilerConfigs == nil {
+		registeredProfilerConfigs = make(map[string]*profilerConfig)
+	}
+	registeredProfilerConfigs[agentRunID] = pc
+}
+
+func deregisterProfiler(agentRunID string) {
+	profilerRegistryLock.Lock()
+	defer profilerRegistryLock.Unlock()
+	delete(registeredProfilerConfigs, agentRunID)
+}
+
+var registeredProfilerConfigs map[string]*profilerConfig
+var profilerRegistryLock sync.Mutex
 
 func (p *profilerConfig) ableToSend() bool {
 	p.lock.RLock()
@@ -262,6 +268,8 @@ func (a *app) StartProfiler() {
 	}
 
 	a.profiler.lock.Lock()
+	a.profiler.isEnabled = true
+	a.profiler.configStateReported = false
 	a.profiler.delayToStart = a.config.Profiling.Delay
 	a.profiler.delayToStop = a.config.Profiling.Duration
 	a.profiler.selected = a.config.Profiling.SelectedProfiles
@@ -286,118 +294,12 @@ func (a *app) StartProfiler() {
 	a.profiler.methodRpmControls.GzipWriterPool = nil            // our data is already gzip compressed so don't let our collecter request code compress it again
 	a.profiler.lock.Unlock()
 	a.setProfileSampleInterval(a.config.Profiling.Interval)
+	if a.profiler.methodRpmCmd.RunID != "" {
+		registerProfiler(a.profiler.methodRpmCmd.RunID, &a.profiler)
+	}
 	a.setProfileCPUReportInterval(a.config.Profiling.CPUReportInterval)
 	a.profiler.methodRpmCmd.Name = cmdPprofData
 }
-
-//// EXP:CPUSPAN
-//// ProfilerStartSpan notifies the CPU profiler that a transaction has started, so that it can later
-//// be associated with any CPU profile data collected during that transaction. Normally you won't need
-//// to call this; the agent's transaction-handling code will automatically call this when setting up
-//// the transaction if CPU profiling is enabled and running at the time.
-//func (app *Application) ProfilerStartSpan(txn *Transaction) {
-//	if app == nil {
-//		return
-//	}
-//	app.app.profilerStartSpan(txn)
-//}
-//
-//func (app *app) profilerStartSpan(txn *Transaction) {
-//	if txn == nil {
-//		app.Error("ProfilerStartSpan called on nil transaction", nil)
-//		return
-//	}
-//	if !app.profiler.matchSpans {
-//		return
-//	}
-//	newSpanDatum := profileSpanDataFromTxn(txn)
-//	app.profiler.segLock.Lock()
-//	if app.profiler.spanCache == nil {
-//		app.profiler.spanCache = btree.NewG[profileSpanData](64, PSDLessThan)
-//	}
-//	app.profiler.spanCache.ReplaceOrInsert(newSpanDatum)
-//	app.profiler.segLock.Unlock()
-//	app.Debug("profiler: recorded transaction", map[string]any{
-//		"txn-id":            newSpanDatum.TxnID,
-//		"span_id":           newSpanDatum.SpanID,
-//		"trace_id":          newSpanDatum.TraceID,
-//		"cache-size":        app.profiler.spanCache.Len(),
-//		"start-time":        newSpanDatum.TimeNanos,
-//		"start-time-string": time.Unix(newSpanDatum.TimeNanos/1_000_000_000, newSpanDatum.TimeNanos%1_000_000_000).String(),
-//	})
-//}
-//
-//// ProfilerEndSpan notifies the profiler that a transaction which it had previously been notified
-//// about via ProfilerStartSpan has now ended. This will record the total duration of the transaction
-//// and the span and trace ID associated with it for association with CPU profile data also being
-//// reported by the CPU profiler. Normally, you won't need to call this yourself, since the agent's
-//// transaction handling code will call it for you when you end the transaction, if the CPU profiler
-//// is enabled and running at the time.
-//func (app *Application) ProfilerEndSpan(txn *Transaction) {
-//	if app == nil {
-//		return
-//	}
-//	if txn == nil || txn.thread == nil {
-//		app.app.Error("ProfilerEndSpan called on nil transaction", nil)
-//		return
-//	}
-//	if !app.app.profiler.matchSpans {
-//		return
-//	}
-//	key := profileSpanDataID(txn)
-//	app.app.profiler.segLock.Lock()
-//	defer app.app.profiler.segLock.Unlock()
-//	if app.app.profiler.spanCache == nil {
-//		// we don't even have the btree at all, so we already know we have nothing to do.
-//		return
-//	}
-//
-//	targetValue, isInCache := app.app.profiler.spanCache.Get(profileSpanData{
-//		TimeNanos: txn.thread.Start.UnixNano(),
-//		TxnID:     key,
-//	})
-//	if isInCache {
-//		targetValue.End(txn.thread.Duration, txn.GetTraceMetadata())
-//		app.app.profiler.spanCache.ReplaceOrInsert(targetValue)
-//		app.app.Debug("profiler: ended transaction", map[string]any{
-//			"txn-id":            targetValue.TxnID,
-//			"span_id":           targetValue.SpanID,
-//			"trace_id":          targetValue.TraceID,
-//			"cache-size":        app.app.profiler.spanCache.Len(),
-//			"start-time":        targetValue.TimeNanos,
-//			"duration":          targetValue.DurationNanos,
-//			"start-time-string": time.Unix(targetValue.TimeNanos/1_000_000_000, targetValue.TimeNanos%1_000_000_000).String(),
-//			"duration-ms":       targetValue.DurationNanos / 1_000_000,
-//		})
-//	} else {
-//		// we didn't find the exact match we were hoping for. Search the cache to see if we
-//		// can find the transaction ID, possibly with a different start time
-//		// TODO: remove this warning after preview release
-//		app.app.Warn("ProfilerEndSpan unable to directly target transaction; searching cache", map[string]any{
-//			"key":     key,
-//			"EndTime": txn.thread.Stop.UnixNano(),
-//		})
-//
-//		app.app.profiler.spanCache.Ascend(func(sd profileSpanData) bool {
-//			if sd.TxnID == key {
-//				sd.End(txn.thread.Duration, txn.GetTraceMetadata())
-//				app.app.profiler.spanCache.ReplaceOrInsert(sd)
-//				app.app.Debug("profiler: ended transaction", map[string]any{
-//					"txn-id":            sd.TxnID,
-//					"span_id":           sd.SpanID,
-//					"trace_id":          sd.TraceID,
-//					"cache-size":        app.app.profiler.spanCache.Len(),
-//					"start-time":        sd.TimeNanos,
-//					"duration":          sd.DurationNanos,
-//					"start-time-string": time.Unix(sd.TimeNanos/1_000_000_000, sd.TimeNanos%1_000_000_000).String(),
-//					"duration-ms":       sd.DurationNanos / 1_000_000,
-//				})
-//				return false
-//			}
-//			return true
-//		})
-//	}
-//}
 
 func (app *Application) OpenProfileAuditLog(filename string) error {
 	var err error
@@ -446,6 +348,10 @@ func (app *Application) ShutdownProfiler(waitForShutdown bool) {
 }
 
 func (app *app) ShutdownProfiler() {
+	app.profiler.lock.Lock()
+	app.profiler.isEnabled = false
+	app.profiler.configStateReported = false
+	app.profiler.lock.Unlock()
 	app.setProfileSampleInterval(0)
 	if app.profiler.IsRunning() {
 		app.profiler.done <- 0
@@ -688,105 +594,6 @@ func (pc *profilerConfig) monitor(a *app) {
 				}
 			}
 		}
-
-		//		//EXP:CPUSPAN
-		//		if eventType == "cpu" && pc.matchSpans && pc.spanCache != nil {
-		//			// inject cached span IDs into CPU samples before reporting them
-		//			spanIDs := make([]string, 0, 2)
-		//			traceIDs := make([]string, 0, 2)
-		//			p, err := profile.ParseData(profileData.Bytes())
-		//			if err != nil {
-		//				a.Error("profiler: unable to parse profile data to inject span information", map[string]any{
-		//					"event-type": eventType,
-		//					"reason":     err.Error(),
-		//				})
-		//			} else {
-		//				// Search for all spans covering this time frame
-		//				// Because we don't know what spans may be long-running from a while ago, we need
-		//				// to start at the earliest end of the tree. We know when to *stop* searching, just
-		//				// not when to *start*. So the optimization here is to occasionally clean up the btree
-		//				// when we don't need these in the cache anymore.
-		//				trashList := make([]profileSpanData, 0, 64)
-		//				pc.segLock.Lock()
-		//				pc.spanCache.Ascend(func(sd profileSpanData) bool {
-		//					if sd.TimeNanos > p.TimeNanos+p.DurationNanos {
-		//						return false
-		//					}
-		//					if sd.DurationNanos == 0 || sd.TimeNanos+sd.DurationNanos >= p.TimeNanos {
-		//						spanIDs = append(spanIDs, sd.SpanID)
-		//						traceIDs = append(traceIDs, sd.TraceID)
-		//					} else {
-		//						// this item exists entirely before the time this profile covers.
-		//						// assuming we receive all our profile data in order, we can discard this one
-		//						// but we can't do it until we stop iterating over the tree, so save it for now.
-		//						trashList = append(trashList, sd)
-		//					}
-		//					return true
-		//				})
-		//				if len(trashList) > 0 {
-		//					a.Debug("profiler: purging old transaction data from cache", map[string]any{
-		//						"event-type":      eventType,
-		//						"spans-recorded":  len(spanIDs),
-		//						"cache-size":      pc.spanCache.Len(),
-		//						"items-to-remove": len(trashList),
-		//					})
-		//					for i, oldItem := range trashList {
-		//						if _, removed := pc.spanCache.Delete(oldItem); !removed {
-		//							a.Debug("profiler: failed to remove item from cache", map[string]any{
-		//								"event-type":      eventType,
-		//								"spans-recorded":  len(spanIDs),
-		//								"cache-size":      pc.spanCache.Len(),
-		//								"items-to-remove": len(trashList),
-		//								"failed-index":    i,
-		//								"failed-id":       oldItem.TxnID,
-		//							})
-		//						}
-		//					}
-		//				}
-		//				pc.segLock.Unlock()
-		//
-		//				if len(spanIDs) == 1 && len(traceIDs) == 1 {
-		//					//TODO: more robust encoding here
-		//					p.SetLabel("span_id", spanIDs)
-		//					p.SetLabel("trace_id", traceIDs)
-		//
-		//					profileData.Reset()
-		//					p.Write(profileData)
-		//					a.Debug("profiler: profile data with labels recorded", map[string]any{
-		//						"event-type":        eventType,
-		//						"profile-data":      p.String(),
-		//						"spans-recorded":    len(spanIDs),
-		//						"cache-size":        pc.spanCache.Len(),
-		//						"start-time":        p.TimeNanos,
-		//						"duration":          p.DurationNanos,
-		//						"start-time-string": time.Unix(p.TimeNanos/1_000_000_000, p.TimeNanos%1_000_000_000).String(),
-		//						"duration-ms":       p.DurationNanos / 1_000_000,
-		//					})
-		//				} else if len(spanIDs) > 1 {
-		//					a.Debug("profiler: profile data skipped adding labels (could not map exactly one span to the sample set)", map[string]any{
-		//						"event-type":        eventType,
-		//						"profile-data":      p.String(),
-		//						"spans-recorded":    len(spanIDs),
-		//						"cache-size":        pc.spanCache.Len(),
-		//						"start-time":        p.TimeNanos,
-		//						"duration":          p.DurationNanos,
-		//						"start-time-string": time.Unix(p.TimeNanos/1_000_000_000, p.TimeNanos%1_000_000_000).String(),
-		//						"duration-ms":       p.DurationNanos / 1_000_000,
-		//					})
-		//				} else {
-		//					a.Debug("profiler: profile data skipped adding labels (no active spans found)", map[string]any{
-		//						"event-type":        eventType,
-		//						"profile-data":      p.String(),
-		//						"spans-recorded":    len(spanIDs),
-		//						"cache-size":        pc.spanCache.Len(),
-		//						"start-time":        p.TimeNanos,
-		//						"duration":          p.DurationNanos,
-		//						"start-time-string": time.Unix(p.TimeNanos/1_000_000_000, p.TimeNanos%1_000_000_000).String(),
-		//						"duration-ms":       p.DurationNanos / 1_000_000,
-		//					})
-		//				}
-		//			}
-		//		}
 
 		if profileDestination == profileIngestPPROF {
 			pc.sendProfilePprofMethod(eventType, eventType, profileData, a)
