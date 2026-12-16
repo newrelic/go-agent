@@ -315,15 +315,15 @@ func BenchmarkAppendLinkingMetadata(b *testing.B) {
 }
 
 func TestDecorateJSONLog(t *testing.T) {
-	blob := "NR-LINKING|guid|host|||name|"
+	blob := "NR-LINKING|guid|host|trace.id|span.id|name|"
 	tests := []struct {
 		name, in, want string
 		isJSON         bool
 	}{
-		{"existing message", `{"level":"info","message":"hi","a":1}` + "\n", `{"level":"info","message":"hi NR-LINKING|guid|host|||name|","a":1}` + "\n", true},
-		{"empty message", `{"message":""}`, `{"message":"NR-LINKING|guid|host|||name|"}`, true},
-		{"no message", `{"a":{"message":"nested"}}`, `{"a":{"message":"nested"},"message":"NR-LINKING|guid|host|||name|"}`, true},
-		{"empty object", `{}`, `{"message":"NR-LINKING|guid|host|||name|"}`, true},
+		{"existing message", `{"level":"info","message":"hi","a":1}` + "\n", `{"level":"info","message":"hi NR-LINKING|guid|host|trace.id|span.id|name|","a":1}` + "\n", true},
+		{"empty message", `{"message":""}`, `{"message":"NR-LINKING|guid|host|trace.id|span.id|name|"}`, true},
+		{"no message", `{"a":{"message":"nested"}}`, `{"a":{"message":"nested"},"message":"NR-LINKING|guid|host|trace.id|span.id|name|"}`, true},
+		{"empty object", `{}`, `{"message":"NR-LINKING|guid|host|trace.id|span.id|name|"}`, true},
 		{"non-string message", `{"message":5}`, ``, true},
 		{"plain text", `hello world`, ``, false},
 	}
