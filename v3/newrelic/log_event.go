@@ -309,7 +309,13 @@ func decorateJSONLog(log []byte, blob string) (decorated []byte, isJSON bool) {
 		return nil, true
 	}
 
-	out := make([]byte, 0, logLen+fieldLen)
+	const maxInt = int(^uint(0) >> 1)
+	if fieldLen > maxInt-logLen {
+		return nil, true
+	}
+	capLen := logLen + fieldLen
+
+	out := make([]byte, 0, capLen)
 	out = append(out, log[:offset+start]...)
 	out = append(out, field...)
 	out = append(out, log[offset+end:]...)
