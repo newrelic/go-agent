@@ -336,18 +336,18 @@ func TestDecorateJSONLog(t *testing.T) {
 }
 
 func TestLinkingMetadataEncodesEntityName(t *testing.T) {
-	md := linkingMetadata{entityGUID: "guid", hostname: "host", entityName: "My App|prod"}
+	md := linkingMetadata{entityGUID: "guid", hostname: "host", traceID: "trace.id", spanID: "span.id", entityName: "My App|prod"}
 	buf := &bytes.Buffer{}
 	md.appendLinkingMetadata(buf, false)
-	want := "NR-LINKING|guid|host|||My%20App%7Cprod|"
+	want := "NR-LINKING|guid|host|trace.id|span.id|My%20App%7Cprod|"
 	if buf.String() != want {
 		t.Errorf("got %q, want %q", buf.String(), want)
 	}
 }
 
 func TestAppendLinkingMetadataJSONPlacement(t *testing.T) {
-	md := linkingMetadata{entityGUID: "guid", hostname: "host", entityName: "name"}
-	blob := "NR-LINKING|guid|host|||name|"
+	md := linkingMetadata{entityGUID: "guid", hostname: "host", traceID: "trace.id", spanID: "span.id", entityName: "name"}
+	blob := "NR-LINKING|guid|host|trace.id|span.id|name|"
 
 	buf := bytes.NewBufferString(`{"message":"hi"}`)
 	md.appendLinkingMetadata(buf, true)
