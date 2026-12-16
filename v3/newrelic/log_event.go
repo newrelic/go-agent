@@ -299,7 +299,13 @@ func decorateJSONLog(log []byte, blob string) (decorated []byte, isJSON bool) {
 		field = append([]byte{','}, field...)
 	}
 
-	out := make([]byte, 0, len(log)+len(field))
+	logLen := len(log)
+	fieldLen := len(field)
+	if fieldLen > MaxLogLength-logLen {
+		return nil, true
+	}
+
+	out := make([]byte, 0, logLen+fieldLen)
 	out = append(out, log[:offset+start]...)
 	out = append(out, field...)
 	out = append(out, log[offset+end:]...)
