@@ -446,12 +446,12 @@ func ConfigOpenTelemetryAllowSDKDisable(enable bool) ConfigOption {
 // ConfigAppLogDecoratingWithinMessage enables or disables the location of the
 // local log decorating string within a log. If local log decorating or application
 // logging is not enabled, no string will be added.  Example:
-// If set to true:
+// If set to true (Default):
 //
 //	ConfigAppLogDecoratingWithinMessage(true)
 //	"{"message": "...NR-LINKING|...|..."}"
 //
-// If set to false (Default):
+// If set to false:
 //
 //	ConfigAppLogDecoratingWithinMessage(false)
 //	"{"message": "..."} NR-LINKING|...|..."

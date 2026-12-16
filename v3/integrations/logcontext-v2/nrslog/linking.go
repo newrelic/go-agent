@@ -1,6 +1,7 @@
 package nrslog
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/newrelic/go-agent/v3/newrelic"
@@ -91,7 +92,9 @@ func nrLinkingString(data newrelic.LinkingMetadata) string {
 		return ""
 	}
 
-	len := 16 + len(data.EntityGUID) + len(data.Hostname) + len(data.TraceID) + len(data.SpanID) + len(data.EntityName)
+	// The spec requires entity.name to be URI encoded so embedded '|' become %7C.
+	entityName := url.PathEscape(data.EntityName)
+	len := 16 + len(data.EntityGUID) + len(data.Hostname) + len(data.TraceID) + len(data.SpanID) + len(entityName)
 	str := strings.Builder{}
 	str.Grow(len) // only 1 alloc
 
@@ -105,7 +108,7 @@ func nrLinkingString(data newrelic.LinkingMetadata) string {
 	str.WriteByte('|')
 	str.WriteString(data.SpanID)
 	str.WriteByte('|')
-	str.WriteString(data.EntityName)
+	str.WriteString(entityName)
 	str.WriteByte('|')
 
 	return str.String()

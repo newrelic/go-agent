@@ -310,6 +310,54 @@ func BenchmarkAppendLinkingMetadata(b *testing.B) {
 	b.ReportAllocs()
 
 	for n := 0; n < b.N; n++ {
-		md.appendLinkingMetadata(buf)
+		md.appendLinkingMetadata(buf, false)
+	}
+}
+
+func TestDecorateJSONLog(t *testing.T) {
+	blob := "NR-LINKING|guid|host|||name|"
+	tests := []struct {
+		name, in, want string
+		isJSON         bool
+	}{
+		{"existing message", `{"level":"info","message":"hi","a":1}` + "\n", `{"level":"info","message":"hi NR-LINKING|guid|host|||name|","a":1}` + "\n", true},
+		{"empty message", `{"message":""}`, `{"message":"NR-LINKING|guid|host|||name|"}`, true},
+		{"no message", `{"a":{"message":"nested"}}`, `{"a":{"message":"nested"},"message":"NR-LINKING|guid|host|||name|"}`, true},
+		{"empty object", `{}`, `{"message":"NR-LINKING|guid|host|||name|"}`, true},
+		{"non-string message", `{"message":5}`, ``, true},
+		{"plain text", `hello world`, ``, false},
+	}
+	for _, tc := range tests {
+		got, isJSON := decorateJSONLog([]byte(tc.in), blob)
+		if isJSON != tc.isJSON || string(got) != tc.want {
+			t.Errorf("%s: got (%q, %v), want (%q, %v)", tc.name, got, isJSON, tc.want, tc.isJSON)
+		}
+	}
+}
+
+func TestLinkingMetadataEncodesEntityName(t *testing.T) {
+	md := linkingMetadata{entityGUID: "guid", hostname: "host", entityName: "My App|prod"}
+	buf := &bytes.Buffer{}
+	md.appendLinkingMetadata(buf, false)
+	want := "NR-LINKING|guid|host|||My%20App%7Cprod|"
+	if buf.String() != want {
+		t.Errorf("got %q, want %q", buf.String(), want)
+	}
+}
+
+func TestAppendLinkingMetadataJSONPlacement(t *testing.T) {
+	md := linkingMetadata{entityGUID: "guid", hostname: "host", entityName: "name"}
+	blob := "NR-LINKING|guid|host|||name|"
+
+	buf := bytes.NewBufferString(`{"message":"hi"}`)
+	md.appendLinkingMetadata(buf, true)
+	if want := `{"message":"hi ` + blob + `"}`; buf.String() != want {
+		t.Errorf("within message: got %q, want %q", buf.String(), want)
+	}
+
+	buf = bytes.NewBufferString(`{"message":"hi"}`)
+	md.appendLinkingMetadata(buf, false)
+	if want := `{"message":"hi"} ` + blob; buf.String() != want {
+		t.Errorf("default: got %q, want %q", buf.String(), want)
 	}
 }

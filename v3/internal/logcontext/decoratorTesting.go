@@ -2,6 +2,7 @@ package logcontext
 
 import (
 	"bytes"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -34,7 +35,12 @@ func entityname(vals []string) string {
 		return ""
 	}
 
-	return vals[len(vals)-2]
+	// entity.name is URI encoded in the linking data per the Application Logging spec.
+	name := vals[len(vals)-2]
+	if decoded, err := url.PathUnescape(name); err == nil {
+		return decoded
+	}
+	return name
 }
 
 // ValidateDecoratedOutput is a testing tool that validates whether a bytes buffer decorated by a
