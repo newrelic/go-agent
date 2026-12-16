@@ -301,7 +301,11 @@ func decorateJSONLog(log []byte, blob string) (decorated []byte, isJSON bool) {
 
 	logLen := len(log)
 	fieldLen := len(field)
-	if fieldLen > MaxLogLength-logLen {
+	if logLen > MaxLogLength {
+		return nil, true
+	}
+	remaining := MaxLogLength - logLen
+	if fieldLen > remaining {
 		return nil, true
 	}
 
