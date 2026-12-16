@@ -261,20 +261,20 @@ func decorateJSONLog(log []byte, blob string) (decorated []byte, isJSON bool) {
 	}
 	offset := bytes.Index(log, body) // body is a subslice of log; leading whitespace is kept
 
-	// Replace body[start:end] with replacement. By default, insert a new field before the closing '}'.
+	// Replace body[start:end] with field. By default, insert a new field before the closing '}'.
 	start, end := len(body)-1, len(body)-1
-	newField := `"message":`
-	replacement := ""
+	prefix := `"message":`
+	message := ""
 
+	// body is valid JSON, so errors from the decoder below cannot occur.
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.Token() // opening '{'
-	hasFields := false
 	for dec.More() {
-		hasFields = true
 		key, _ := dec.Token()
 		var raw json.RawMessage
 		dec.Decode(&raw)
 		if key != "message" {
+			prefix = `,"message":` // the object already has fields
 			continue
 		}
 		var msg string
@@ -286,38 +286,22 @@ func decorateJSONLog(log []byte, blob string) (decorated []byte, isJSON bool) {
 		}
 		end = int(dec.InputOffset())
 		start = end - len(raw)
-		newField, replacement = "", msg
+		prefix, message = "", msg
 		break
 	}
 
-	enc, err := marshalJSONString(replacement + blob)
+	enc, err := marshalJSONString(message + blob)
 	if err != nil {
 		return nil, true
 	}
-	field := append([]byte(newField), enc...)
-	if newField != "" && hasFields {
-		field = append([]byte{','}, field...)
-	}
+	field := append([]byte(prefix), enc...)
 
-	logLen := len(log)
-	fieldLen := len(field)
-	if logLen > MaxLogLength {
-		return nil, true
-	}
-	remaining := MaxLogLength - logLen
-	if fieldLen > remaining {
+	if len(log) > MaxLogLength || len(field) > MaxLogLength-len(log) {
 		return nil, true
 	}
 
-	const maxInt = int(^uint(0) >> 1)
-	if fieldLen > maxInt-logLen {
-		return nil, true
-	}
-	capLen := logLen + fieldLen
-
-	out := make([]byte, 0, capLen)
-	out = append(out, log[:offset+start]...)
-	out = append(out, field...)
+	// The full slice expression forces append to copy rather than modify log.
+	out := append(log[:offset+start:offset+start], field...)
 	out = append(out, log[offset+end:]...)
 	return out, true
 }
