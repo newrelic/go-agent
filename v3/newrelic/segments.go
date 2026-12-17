@@ -28,9 +28,9 @@ type Segment struct {
 // LinkedSpan references another segment (possibly from an external source like OTEL)
 // from this one.
 type LinkedSpan struct {
-	spanID    string
-	traceID   string
-	startTime time.Time
+	spanID     string
+	traceID    string
+	startTime  time.Time
 	attributes SpanEventAttributes
 }
 

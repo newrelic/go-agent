@@ -596,9 +596,9 @@ func (txn *txn) addLink(spanID, traceID string, start time.Time, a SpanEventAttr
 	}
 
 	txn.Links = append(txn.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
+		spanID:     spanID,
+		traceID:    traceID,
+		startTime:  start,
 		attributes: a,
 	})
 	return nil

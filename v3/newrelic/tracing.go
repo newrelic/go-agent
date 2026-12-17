@@ -445,9 +445,9 @@ func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time
 		return err
 	}
 	frame.spanLinks = append(frame.spanLinks, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
+		spanID:     spanID,
+		traceID:    traceID,
+		startTime:  start,
 		attributes: a,
 	})
 	return nil
