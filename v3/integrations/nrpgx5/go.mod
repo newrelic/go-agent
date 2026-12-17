@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrpgx5
 
-go 1.27
+go 1.26
 
 require (
 	github.com/jackc/pgx/v5 v5.9.2

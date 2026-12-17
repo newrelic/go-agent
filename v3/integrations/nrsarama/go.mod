@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrsarama
 
-go 1.27
+go 1.26
 
 require (
 	github.com/Shopify/sarama v1.38.1

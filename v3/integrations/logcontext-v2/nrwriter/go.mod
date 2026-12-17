@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/logcontext-v2/nrwriter
 
-go 1.27
+go 1.26
 
 require github.com/newrelic/go-agent/v3 v3.47.0
 

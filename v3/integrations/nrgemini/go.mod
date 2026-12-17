@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrgemini
 
-go 1.27
+go 1.26
 
 require (
 	github.com/google/uuid v1.6.0

@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrgocqlx
 
-go 1.27
+go 1.26
 
 replace github.com/gocql/gocql => github.com/scylladb/gocql v1.16.0
 

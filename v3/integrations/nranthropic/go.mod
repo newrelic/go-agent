@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nranthropic
 
-go 1.27
+go 1.26
 
 require (
 	github.com/anthropics/anthropic-sdk-go v1.84.0

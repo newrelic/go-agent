@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrmssql
 
-go 1.27
+go 1.26
 
 require (
 	github.com/microsoft/go-mssqldb v0.19.0

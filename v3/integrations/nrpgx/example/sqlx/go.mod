@@ -2,7 +2,7 @@
 // nrpgx go.mod file.
 module github.com/newrelic/go-agent/v3/integrations/nrpgx/example/sqlx
 
-go 1.27
+go 1.26
 
 require (
 	github.com/jmoiron/sqlx v1.2.0

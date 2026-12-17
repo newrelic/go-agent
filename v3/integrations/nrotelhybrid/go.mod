@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrotelhybrid
 
-go 1.27
+go 1.26
 
 require (
 	github.com/lib/pq v1.12.3

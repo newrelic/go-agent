@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrpq
 
-go 1.27
+go 1.26
 
 require (
 	// NewConnector dsn parsing tests expect v1.1.0 error return behavior.

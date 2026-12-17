@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrlambda
 
-go 1.27
+go 1.26
 
 require (
 	github.com/aws/aws-lambda-go v1.41.0

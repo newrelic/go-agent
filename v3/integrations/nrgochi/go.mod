@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrgochi
 
-go 1.27
+go 1.26
 
 require (
 	github.com/go-chi/chi/v5 v5.4.0
