@@ -5,8 +5,10 @@ package newrelic
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -200,19 +202,40 @@ func EnrichLog(buf *bytes.Buffer, opts EnricherOption) error {
 	md.hostname = app.app.config.hostname
 
 	if reply.Config.ApplicationLogging.Enabled && reply.Config.ApplicationLogging.LocalDecorating.Enabled {
-		md.appendLinkingMetadata(buf)
+		md.appendLinkingMetadata(buf, reply.Config.ApplicationLogging.LocalDecorating.WithinMessageField)
 	}
 
 	return nil
 }
 
-func (md *linkingMetadata) appendLinkingMetadata(buf *bytes.Buffer) {
+// appendLinkingMetadata decorates buf with the linking blob. When withinMessageField is
+// true and buf holds a JSON object, the blob is placed in its "message" field instead of
+// being appended after the JSON.
+func (md *linkingMetadata) appendLinkingMetadata(buf *bytes.Buffer, withinMessageField bool) {
 	if md.entityGUID == "" || md.entityName == "" || md.hostname == "" {
 		return
 	}
 
-	addDynamicSpacing(buf)
+	var blob bytes.Buffer
+	md.writeBlob(&blob)
 
+	if withinMessageField {
+		if decorated, isJSON := decorateJSONLog(buf.Bytes(), blob.String()); isJSON {
+			// Never append the blob outside of a JSON object. If the log was a
+			// JSON object, either it was decorated or it is left untouched.
+			if decorated != nil {
+				buf.Reset()
+				buf.Write(decorated)
+			}
+			return
+		}
+	}
+
+	addDynamicSpacing(buf)
+	buf.Write(blob.Bytes())
+}
+
+func (md *linkingMetadata) writeBlob(buf *bytes.Buffer) {
 	buf.WriteString("NR-LINKING|")
 	buf.WriteString(md.entityGUID)
 	buf.WriteByte('|')
@@ -222,8 +245,75 @@ func (md *linkingMetadata) appendLinkingMetadata(buf *bytes.Buffer) {
 	buf.WriteByte('|')
 	buf.WriteString(md.spanID)
 	buf.WriteByte('|')
-	buf.WriteString(md.entityName)
+	// The spec requires entity.name to be URI encoded so embedded '|' become %7C.
+	buf.WriteString(url.PathEscape(md.entityName))
 	buf.WriteByte('|')
+}
+
+// decorateJSONLog places blob in the top level "message" field of a JSON object log.
+// If the log has no "message" field one is created. isJSON reports whether log is a
+// JSON object. When isJSON is true and decorated is nil, the log could not be safely
+// decorated (for example "message" is not a string) and should be left as is.
+func decorateJSONLog(log []byte, blob string) (decorated []byte, isJSON bool) {
+	body := bytes.TrimSpace(log)
+	if len(body) < 2 || body[0] != '{' || !json.Valid(body) {
+		return nil, false
+	}
+	offset := bytes.Index(log, body) // body is a subslice of log; leading whitespace is kept
+
+	// Replace body[start:end] with field. By default, insert a new field before the closing '}'.
+	start, end := len(body)-1, len(body)-1
+	prefix := `"message":`
+	message := ""
+
+	// body is valid JSON, so errors from the decoder below cannot occur.
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.Token() // opening '{'
+	for dec.More() {
+		key, _ := dec.Token()
+		var raw json.RawMessage
+		dec.Decode(&raw)
+		if key != "message" {
+			prefix = `,"message":` // the object already has fields
+			continue
+		}
+		var msg string
+		if json.Unmarshal(raw, &msg) != nil {
+			return nil, true // message is not a string
+		}
+		if msg != "" && !strings.HasSuffix(msg, " ") {
+			msg += " "
+		}
+		end = int(dec.InputOffset())
+		start = end - len(raw)
+		prefix, message = "", msg
+		break
+	}
+
+	enc, err := marshalJSONString(message + blob)
+	if err != nil {
+		return nil, true
+	}
+	field := append([]byte(prefix), enc...)
+
+	if len(log) > MaxLogLength || len(field) > MaxLogLength-len(log) {
+		return nil, true
+	}
+
+	// The full slice expression forces append to copy rather than modify log.
+	out := append(log[:offset+start:offset+start], field...)
+	out = append(out, log[offset+end:]...)
+	return out, true
+}
+
+func marshalJSONString(s string) ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(s); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
 func addDynamicSpacing(buf *bytes.Buffer) {

@@ -158,7 +158,7 @@ func TestCopyConfigReferenceFieldsPresent(t *testing.T) {
 				},
 				"LocalDecorating":{
 					"Enabled": false,
-					"WithinMessageField": false
+					"WithinMessageField": true
 				},
 				"Metrics": {
 					"Enabled": true
@@ -413,7 +413,7 @@ func TestCopyConfigReferenceFieldsAbsent(t *testing.T) {
 				},
 				"LocalDecorating":{
 					"Enabled": false,
-					"WithinMessageField": false
+					"WithinMessageField": true
 				},
 				"Metrics": {
 					"Enabled": true

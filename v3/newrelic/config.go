@@ -921,7 +921,7 @@ type ApplicationLogging struct {
 	LocalDecorating struct {
 		// Toggles whether the agent enriches local logs printed to console so they can be sent to new relic for ingestion
 		Enabled bool
-		// Toggles whether the agent enriches local logs in the message field or appends to the end of the message (default)
+		// Toggles whether the agent enriches local logs in the message field or appends to the end of the message. Defaults to true, as required by the Application Logging spec
 		WithinMessageField bool
 	}
 	// We want to enable this when your app collects fewer logs, or if your app can afford to compile the json
@@ -1011,6 +1011,7 @@ func defaultConfig() Config {
 	c.ApplicationLogging.Forwarding.Labels.Exclude = nil
 	c.ApplicationLogging.Metrics.Enabled = true
 	c.ApplicationLogging.LocalDecorating.Enabled = false
+	c.ApplicationLogging.LocalDecorating.WithinMessageField = true
 	c.ApplicationLogging.ZapLogger.AttributesFrontloaded = true
 	c.BrowserMonitoring.Enabled = true
 	// browser monitoring attributes are disabled by default
