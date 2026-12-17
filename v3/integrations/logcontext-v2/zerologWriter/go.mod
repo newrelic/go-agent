@@ -1,9 +1,9 @@
 module github.com/newrelic/go-agent/v3/integrations/logcontext-v2/zerologWriter
 
-go 1.25
+go 1.27
 
 require (
-	github.com/newrelic/go-agent/v3 v3.46.0
+	github.com/newrelic/go-agent/v3 v3.47.0
 	github.com/newrelic/go-agent/v3/integrations/logcontext-v2/nrwriter v1.0.2
 	github.com/rs/zerolog v1.27.0
 )
