@@ -148,7 +148,7 @@ func TestSegmentHooksReachSpan(t *testing.T) {
 			seg := segmentCases(txn)[name]
 
 			now := time.Now()
-			AddLinkToSegment(seg, "linkedspan", "linkedtrace", now)
+			AddLinkToSegment(seg, "linkedspan", "linkedtrace", nil, now)
 			AddSpanEventToSegment(seg, "eventname", now, testSpanEventAttributes{})
 			AddOTelSpanIDToSegment(seg, "otelspanid")
 			AddAgentAttributeToSegment(seg, newrelic.SpanAttributeStatusCode, "OK", nil)

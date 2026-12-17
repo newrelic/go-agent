@@ -64,14 +64,14 @@ func AddSpanEventEventToTransaction(txn *newrelic.Transaction, name string, star
 	internal.AddSpanEventEventToTransaction(txn.Private, name, start, attrs)
 }
 
-func AddLinkToTransaction(txn *newrelic.Transaction, spanID, traceID string, start time.Time) {
+func AddLinkToTransaction(txn *newrelic.Transaction, spanID, traceID string, start time.Time, attrs any) {
 	if txn == nil {
 		return
 	}
-	internal.AddLinkToTransaction(txn.Private, spanID, traceID, start)
+	internal.AddLinkToTransaction(txn.Private, spanID, traceID, start, attrs)
 }
 
-func AddLinkToSegment(seg nrSegment, spanID, traceID string, start time.Time) {
+func AddLinkToSegment(seg nrSegment, spanID, traceID string, attrs any, start time.Time) {
 	var st newrelic.SegmentStartTime
 	switch s := seg.(type) {
 	case *newrelic.DatastoreSegment:
@@ -85,7 +85,7 @@ func AddLinkToSegment(seg nrSegment, spanID, traceID string, start time.Time) {
 	default:
 		return
 	}
-	internal.AddLinkToSegment(st.Private, spanID, traceID, start, st)
+	internal.AddLinkToSegment(st.Private, spanID, traceID, start, attrs, st)
 }
 
 func AddSpanEventToSegment(seg nrSegment, name string, start time.Time, attrs newrelic.SpanEventAttributes) {

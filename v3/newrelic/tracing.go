@@ -439,15 +439,16 @@ func (thread *tracingThread) RemoveErrorSpanAttribute(key string) {
 
 // AddLinkToSegment adds a span link to the frame identified by st rather than
 // the top of the stack. start is the start time recorded on the link.
-func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time.Time, st SegmentStartTime) error {
+func (thread *tracingThread) AddLinkToSegment(spanID, traceID string, start time.Time, st SegmentStartTime, a SpanEventAttributes) error {
 	frame, err := thread.frameAt(st)
 	if err != nil {
 		return err
 	}
 	frame.spanLinks = append(frame.spanLinks, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
+		spanID:     spanID,
+		traceID:    traceID,
+		startTime:  start,
+		attributes: a,
 	})
 	return nil
 }
