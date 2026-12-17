@@ -250,8 +250,9 @@ func createAttributeConfig(input config, includeEnabled bool) *attributeConfig {
 }
 
 type userAttribute struct {
-	value interface{}
-	dests destinationSet
+	value       interface{}
+	dests       destinationSet
+	untruncated bool
 }
 
 type agentAttributeValue struct {
@@ -442,7 +443,17 @@ func validateFloat(v float64, key string) error {
 
 // addUserAttribute adds a user attribute.
 func addUserAttribute(a *attributes, key string, val interface{}, d destinationSet) error {
-	val, err := validateUserAttribute(key, val)
+	return addUserAttributeWith(a, key, val, d, validateUserAttribute, false)
+}
+
+// addUserAttributeUnlimitedSize adds a user attribute without truncating
+// string values.
+func addUserAttributeUnlimitedSize(a *attributes, key string, val interface{}, d destinationSet) error {
+	return addUserAttributeWith(a, key, val, d, validateUserAttributeUnlimitedSize, true)
+}
+
+func addUserAttributeWith(a *attributes, key string, val interface{}, d destinationSet, validate func(string, interface{}) (interface{}, error), untruncated bool) error {
+	val, err := validate(key, val)
 	if nil != err {
 		return err
 	}
@@ -460,8 +471,9 @@ func addUserAttribute(a *attributes, key string, val interface{}, d destinationS
 
 	// Note: Duplicates are overridden: last attribute in wins.
 	a.user[key] = userAttribute{
-		value: val,
-		dests: dests,
+		value:       val,
+		dests:       dests,
+		untruncated: untruncated,
 	}
 	return nil
 }

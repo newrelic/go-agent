@@ -89,6 +89,14 @@ type ConnectReply struct {
 	// nil (absent) or true means no action is taken.
 	CollectAI *bool `json:"collect_ai"`
 
+	// GenAI is returned when both opentelemetry.enabled and
+	// opentelemetry.traces.enabled are sent in the connect request.
+	// UntruncatedAttributes lists the gen_ai.* OTel span attributes that
+	// must not be truncated.
+	GenAI struct {
+		UntruncatedAttributes []string `json:"untruncated_attributes"`
+	} `json:"gen_ai"`
+
 	// BetterCAT/Distributed Tracing
 	AccountID                     string `json:"account_id"`
 	TrustedAccountKey             string `json:"trusted_account_key"`

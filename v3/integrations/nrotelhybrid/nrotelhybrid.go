@@ -124,6 +124,7 @@ type hybridSpan struct {
 	seg                 *hybridSegment        // set for a child span
 	endOnce             sync.Once
 	app                 *newrelic.Application
+	isWeb               bool
 }
 
 // segmentSpan is the OTel view of a New Relic span: identity only.  It is
@@ -243,16 +244,18 @@ func (h *hybridTracer) Start(ctx context.Context, spanName string, opts ...otelt
 		return ctx, span
 	}
 	config := oteltrace.NewSpanStartConfig(opts...)
+
+	// check if span is considered a transaction
+	isTxn, isWeb := isTransaction(readWriteSpan.SpanKind(), readWriteSpan.Parent(), config.NewRoot(), ctx)
 	hybridNRSpan := &hybridSpan{
 		ReadWriteSpan: readWriteSpan,
 		spanContext:   span.SpanContext(),
 		app:           h.app,
+		isWeb:         isWeb,
 	}
-	// check if span is considered a transaction
-	isTxn, isWeb := isTransaction(readWriteSpan.SpanKind(), readWriteSpan.Parent(), config.NewRoot(), ctx)
 	switch {
 	case isTxn:
-		hybridNRSpan.startTransaction(readWriteSpan, isWeb)
+		hybridNRSpan.startTransaction(readWriteSpan)
 		if hybridNRSpan.txn == nil {
 			return ctx, span
 		}
@@ -288,7 +291,7 @@ func shouldStartOTelSpan(ctx context.Context, opts []oteltrace.SpanStartOption) 
 	return false
 }
 
-func (p *hybridSpan) startTransaction(s trace.ReadWriteSpan, isWeb bool) {
+func (p *hybridSpan) startTransaction(s trace.ReadWriteSpan) {
 	if p == nil {
 		return
 	}
@@ -297,7 +300,7 @@ func (p *hybridSpan) startTransaction(s trace.ReadWriteSpan, isWeb bool) {
 	// transaction must adopt the remote trace id and parent span id.
 	if parent := s.Parent(); parent.IsValid() && parent.IsRemote() {
 		transport := newrelic.TransportOther
-		if isWeb {
+		if p.isWeb {
 			transport = newrelic.TransportHTTP
 		}
 		hdrs := http.Header{}
@@ -307,7 +310,7 @@ func (p *hybridSpan) startTransaction(s trace.ReadWriteSpan, isWeb bool) {
 		}
 		txn.AcceptDistributedTraceHeaders(transport, hdrs)
 	}
-	if isWeb {
+	if p.isWeb {
 		var fullURL string
 		for _, attr := range s.Attributes() {
 			if attr.Key == attribute.Key(AttrURLFull) {
@@ -384,6 +387,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 
 		switch {
 		case p.txn != nil:
+			p.addRootSpanAttributes(p.Attributes())
 			if hasErr {
 				p.txn.NoticeError(nrErr)
 			}
@@ -521,6 +525,26 @@ func isTransaction(kind oteltrace.SpanKind, parent oteltrace.SpanContext, newRoo
 		return true, false
 	default: // client, producer, internal
 		return false, false
+	}
+}
+
+func (p *hybridSpan) addRootSpanAttributes(attributes []attribute.KeyValue) {
+	// Only web (server) and consumer spans have a spec mapping for the root
+	// span.  Any other transaction-starting span keeps its OTel keys, and
+	// checkMap returns false for a nil map.
+	var attrMap map[string]string
+	switch {
+	case p.isWeb:
+		attrMap = OTELToNRHTTPServerAttributeMap
+	case p.SpanKind() == oteltrace.SpanKindConsumer:
+		attrMap = OTELToNRMessagingConsumerAttributeMap
+	}
+	for _, attr := range attributes {
+		key := string(attr.Key)
+		if nrKey, ok := checkMap(attr.Key, attrMap); ok {
+			key = nrKey
+		}
+		integrationsupport.AddUserRootSpanAttribute(p.txn, key, extractAttributeValue(attr.Value))
 	}
 }
 

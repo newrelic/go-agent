@@ -461,13 +461,18 @@ func addSpanAttr(start SegmentStartTime, key string, val interface{}) {
 	if nil == start.thread {
 		return
 	}
-	validatedVal, err := validateUserAttribute(key, val)
+	validateFunc := validateUserAttribute
+	untruncated := start.thread.isUntruncatedAttribute(key)
+	if untruncated {
+		validateFunc = validateUserAttributeUnlimitedSize
+	}
+	validatedVal, err := validateFunc(key, val)
 	if nil != err {
 		start.thread.logAPIError(err, "add segment attribute", map[string]interface{}{})
 		return
 	}
 	// This call locks the thread for us, so we don't need to.
-	if err := start.thread.AddUserSpanAttribute(key, validatedVal); err != nil {
+	if err := start.thread.AddUserSpanAttribute(key, validatedVal, untruncated); err != nil {
 		start.thread.logAPIError(err, "add segment attribute", map[string]interface{}{})
 	}
 }

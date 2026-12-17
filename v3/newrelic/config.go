@@ -1330,6 +1330,11 @@ func (s settings) MarshalJSON() ([]byte, error) {
 	// AI Monitoring support
 	fields[`ai_monitoring.enabled`] = c.AIMonitoring.Enabled
 
+	// OpenTelemetry support: the connect reply only includes
+	// gen_ai.untruncated_attributes when both of these are sent.
+	fields[`opentelemetry.enabled`] = c.OpenTelemetry.Enabled
+	fields[`opentelemetry.traces.enabled`] = c.OpenTelemetry.Traces.Enabled
+
 	// Protect privacy for restricted fields
 	if clmConfig, ok := fields["CodeLevelMetrics"]; ok {
 		if clmMap, ok := clmConfig.(map[string]interface{}); ok {

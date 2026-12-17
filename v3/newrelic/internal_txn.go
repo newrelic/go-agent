@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -1387,6 +1388,13 @@ func (thd *thread) AddAgentSpanAttribute(key string, val string) {
 	thd.thread.AddAgentSpanAttribute(key, val)
 }
 
+func (thd *thread) AddUserRootSpanAttribute(key string, val any) {
+	const op = "add user attribute to root span"
+
+	// lock underlying occurs within function
+	thd.logAPIError(thd.txn.addUserRootSpanAttribute(key, val), op, nil)
+}
+
 // AddAgentSpanAttributeAt adds an agent attribute to the span identified by
 // startTime (a SegmentStartTime) instead of the top of the stack.
 func (thd *thread) AddAgentSpanAttributeAt(key string, val string, otherVal interface{}, startTime any) {
@@ -1406,7 +1414,7 @@ func (thd *thread) AddAgentSpanAttributeAt(key string, val string, otherVal inte
 	thd.logAPIError(thd.thread.AddAgentSpanAttributeAt(key, val, otherVal, st), op, nil)
 }
 
-func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
+func (thd *thread) AddUserSpanAttribute(key string, val interface{}, untruncated bool) error {
 	txn := thd.txn
 	txn.Lock()
 	defer txn.Unlock()
@@ -1423,8 +1431,14 @@ func (thd *thread) AddUserSpanAttribute(key string, val interface{}) error {
 		return errSecurityPolicy
 	}
 
-	thd.thread.AddUserSpanAttribute(key, val)
+	thd.thread.AddUserSpanAttribute(key, val, untruncated)
 	return nil
+}
+
+// isUntruncatedAttribute reports whether the connect reply lists key as a
+// gen_ai span attribute whose value must not be truncated.
+func (thd *thread) isUntruncatedAttribute(key string) bool {
+	return slices.Contains(thd.Reply.GenAI.UntruncatedAttributes, key)
 }
 
 func (thd *thread) AddSpanEventEventToTransaction(name string, start time.Time, attrs any) {
@@ -1535,6 +1549,27 @@ func (txn *txn) AddAgentAttribute(name string, stringVal string, otherVal interf
 		return
 	}
 	txn.Attrs.Agent.Add(name, stringVal, otherVal)
+}
+
+// NOTE: Do not call from anywhere that holds a txn.Lock() already
+func (txn *txn) addUserRootSpanAttribute(key string, val any) error {
+	txn.Lock()
+	defer txn.Unlock()
+	if txn.Config.HighSecurity {
+		return errHighSecurityEnabled
+	}
+
+	if !txn.Reply.SecurityPolicies.CustomParameters.Enabled() {
+		return errSecurityPolicy
+	}
+
+	if txn.finished {
+		return errAlreadyEnded
+	}
+	if slices.Contains(txn.Reply.GenAI.UntruncatedAttributes, key) {
+		return addUserAttributeUnlimitedSize(txn.Attrs, key, val, destSpan)
+	}
+	return addUserAttribute(txn.Attrs, key, val, destSpan)
 }
 
 func (thd *thread) GetTraceMetadata() (metadata TraceMetadata) {

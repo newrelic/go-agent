@@ -30,6 +30,13 @@ func AddAgentAttribute(txn *newrelic.Transaction, id string, stringVal string, o
 	}
 }
 
+func AddUserRootSpanAttribute(txn *newrelic.Transaction, key string, val any) {
+	if txn == nil {
+		return
+	}
+	internal.AddUserRootSpanAttribute(txn.Private, key, val)
+}
+
 // AddAgentAttributeToSegment adds a span attribute to the span of the given
 // segment, rather than to whatever span is on top of the stack.
 func AddAgentAttributeToSegment(seg nrSegment, key string, val string, otherVal interface{}) {
