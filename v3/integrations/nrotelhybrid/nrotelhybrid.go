@@ -63,6 +63,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/newrelic/go-agent/v3/internal"
 	"github.com/newrelic/go-agent/v3/newrelic"
 	"github.com/newrelic/go-agent/v3/newrelic/integrationsupport"
 
@@ -76,6 +77,17 @@ import (
 )
 
 const spanEventEventsDroppedMetricName = "Supportability/Go/SpanEvent/Events/Dropped"
+
+// Supportability/Tracing/Go/OpenTelemetryBridge/{enabled|disabled}, reported
+// at most once per process each.
+var (
+	reportEnabled = sync.OnceFunc(func() {
+		internal.TrackUsage("Tracing", "Go", "OpenTelemetryBridge", "enabled")
+	})
+	reportDisabled = sync.OnceFunc(func() {
+		internal.TrackUsage("Tracing", "Go", "OpenTelemetryBridge", "disabled")
+	})
+)
 
 // defaultExcludedTracers lists OTel Tracer (instrumentation scope) names that are
 // excluded by default.  The Go agent has no auto-instrumentation, so nothing
@@ -182,14 +194,17 @@ func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOp
 	cfg, ok := app.Config()
 	if !ok {
 		// don't send traces to new relic
+		reportDisabled()
 		return trace.NewTracerProvider(opts...)
 	}
 
 	if !cfg.OpenTelemetry.Enabled || !cfg.OpenTelemetry.Traces.Enabled {
 		// don't send traces to new relic
+		reportDisabled()
 		return trace.NewTracerProvider(opts...)
 	}
 
+	reportEnabled()
 	return &hybridTracerProvider{
 		app:      app,
 		provider: trace.NewTracerProvider(opts...),
