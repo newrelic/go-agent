@@ -116,10 +116,11 @@ type wrappedClientStream struct {
 	isUnaryServer bool
 }
 
-func (s wrappedClientStream) RecvMsg(m interface{}) error {
+func (s *wrappedClientStream) RecvMsg(m interface{}) error {
 	err := s.ClientStream.RecvMsg(m)
 	if err == io.EOF || s.isUnaryServer {
 		s.segment.End()
+		s.segment = nil
 	}
 	return err
 }
@@ -152,7 +153,7 @@ func StreamClientInterceptor(ctx context.Context, desc *grpc.StreamDesc, cc *grp
 	if err != nil {
 		return s, err
 	}
-	return wrappedClientStream{
+	return &wrappedClientStream{
 		segment:       seg,
 		ClientStream:  s,
 		isUnaryServer: !desc.ServerStreams,
