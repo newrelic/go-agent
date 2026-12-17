@@ -1,10 +1,10 @@
 module github.com/newrelic/go-agent/v3/integrations/nrotelhybrid
 
-go 1.25
+go 1.26
 
 require (
 	github.com/lib/pq v1.12.3
-	github.com/newrelic/go-agent/v3 v3.46.0
+	github.com/newrelic/go-agent/v3 v3.47.0
 	github.com/rabbitmq/amqp091-go v1.14.0
 	github.com/uptrace/opentelemetry-go-extra/otelsql v0.3.2
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.71.0

@@ -588,7 +588,7 @@ func (txn *txn) AddUserID(userID string) error {
 	return nil
 }
 
-func (txn *txn) addLink(spanID, traceID string, start time.Time) error {
+func (txn *txn) addLink(spanID, traceID string, start time.Time, a SpanEventAttributes) error {
 	txn.Lock()
 	defer txn.Unlock()
 	if txn.finished {
@@ -596,9 +596,10 @@ func (txn *txn) addLink(spanID, traceID string, start time.Time) error {
 	}
 
 	txn.Links = append(txn.Links, LinkedSpan{
-		spanID:    spanID,
-		traceID:   traceID,
-		startTime: start,
+		spanID:     spanID,
+		traceID:    traceID,
+		startTime:  start,
+		attributes: a,
 	})
 	return nil
 }
@@ -1437,11 +1438,16 @@ func (thd *thread) AddSpanEventEventToTransaction(name string, start time.Time, 
 
 // AddLinkToSegment adds a span link to the span identified by startTime (a
 // SegmentStartTime) instead of the top of the stack.
-func (thd *thread) AddLinkToSegment(spanID, traceID string, start time.Time, startTime any) {
+func (thd *thread) AddLinkToSegment(spanID, traceID string, start time.Time, attrs any, startTime any) {
 	const op = "add link to segment"
 	st, ok := startTime.(SegmentStartTime)
 	if !ok {
 		thd.logAPIError(errMalformedSegment, op, nil)
+		return
+	}
+	a, ok := attrs.(SpanEventAttributes)
+	if !ok && attrs != nil {
+		thd.logAPIError(errSpanEventAttributes, "add span event", nil)
 		return
 	}
 	txn := thd.txn
@@ -1451,7 +1457,7 @@ func (thd *thread) AddLinkToSegment(spanID, traceID string, start time.Time, sta
 		thd.logAPIError(errAlreadyEnded, op, nil)
 		return
 	}
-	thd.logAPIError(thd.thread.AddLinkToSegment(spanID, traceID, start, st), op, nil)
+	thd.logAPIError(thd.thread.AddLinkToSegment(spanID, traceID, start, st, a), op, nil)
 }
 
 func (thd *thread) AddSpanEventToSegment(name string, start time.Time, attrs any, startTime any) {
@@ -1495,8 +1501,13 @@ func (thd *thread) AddOTelSpanIDToSegment(otelSpanID string, startTime any) {
 
 // AddLinkToTransaction adds a span link to the transaction. addLink takes the
 // txn lock itself, so it must not be held here.
-func (thd *thread) AddLinkToTransaction(spanID, traceID string, start time.Time) {
-	thd.logAPIError(thd.addLink(spanID, traceID, start), "add link", nil)
+func (thd *thread) AddLinkToTransaction(spanID, traceID string, start time.Time, attrs any) {
+	a, ok := attrs.(SpanEventAttributes)
+	if !ok && attrs != nil {
+		thd.logAPIError(errSpanEventAttributes, "add link", nil)
+		return
+	}
+	thd.logAPIError(thd.addLink(spanID, traceID, start, a), "add link", nil)
 }
 
 var (

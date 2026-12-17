@@ -181,6 +181,10 @@ type harvestConfig struct {
 	MaxTxnEvents     int
 }
 
+type harvestState struct {
+	reportedProfileEnabled bool
+}
+
 // newHarvest returns a new Harvest.
 func newHarvest(now time.Time, configurer harvestConfig) *harvest {
 	return &harvest{
@@ -220,12 +224,14 @@ func createAppLoggingSupportabilityMetrics(lc *loggingConfig, metrics *metricTab
 func (h *harvest) CreateFinalMetrics(run *appRun, to traceObserver) {
 	reply := run.Reply
 	hc := run.harvestConfig
-	if nil == h {
+	state := run.harvestState
+
+	if h == nil {
 		return
 	}
 	// Metrics will be non-nil when harvesting metrics (regardless of
 	// whether or not there are any metrics to send).
-	if nil == h.Metrics {
+	if h.Metrics == nil {
 		return
 	}
 
@@ -244,6 +250,18 @@ func (h *harvest) CreateFinalMetrics(run *appRun, to traceObserver) {
 	createTraceObserverMetrics(to, h.Metrics)
 	createTrackUsageMetrics(h.Metrics)
 	createAppLoggingSupportabilityMetrics(&hc.LoggingConfig, h.Metrics)
+
+	// if we start up with profiling completely disabled, the createProfilingSupportabilityMetrics function
+	// will never succeed since there's no profiler to look at. In that case we'll just emit a metric that
+	// reports that the feature is disabled once and forget about it after that. If something comes along
+	// that turns it on later, this will still allow createProfilingSupportabilityMetrics() to kick on
+	// and do it's thing at that point.
+	if !run.Config.Profiling.Enabled && !state.reportedProfileEnabled {
+		reportProfilingSupportabilityDisabled(h.Metrics)
+		state.reportedProfileEnabled = true
+	} else {
+		createProfilingSupportabilityMetrics(h.Metrics, string(run.Reply.RunID))
+	}
 
 	h.Metrics = h.Metrics.ApplyRules(reply.MetricRules)
 }

@@ -292,7 +292,7 @@ func TestSpanLinkEventDepth(t *testing.T) {
 	t1 := startSegment(txndata, thread, start.Add(2*time.Second))
 	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
 
-	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t1})
+	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t1}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestSpanLinkEventStaleSegment(t *testing.T) {
 	t2 := startSegment(txndata, thread, start.Add(4*time.Second))
 	endBasicSegment(txndata, thread, t2, start.Add(5*time.Second), "t2")
 
-	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t2})
+	err := thread.AddLinkToSegment("spanid", "traceid", start, SegmentStartTime{start: t2}, nil)
 	if err != errSegmentOrder {
 		t.Errorf("wanted errSegmentOrder got %v", err)
 	}

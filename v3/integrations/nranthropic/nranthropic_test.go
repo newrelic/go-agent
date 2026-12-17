@@ -20,6 +20,7 @@ const (
 	testPrompt    = "What is 8*5"
 	testResponse  = "Hello there, how may I assist you today?"
 	testMessageID = "msg_abc123"
+	testRequestID = "req_xyz789"
 )
 
 // noCodeLevelMetrics disables CLM so code.* agent attributes don't appear in
@@ -41,6 +42,7 @@ func mockAnthropicServer(t *testing.T, handler http.HandlerFunc) []option.Reques
 }
 
 func successHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("request-id", testRequestID)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"id":            testMessageID,
@@ -60,6 +62,7 @@ func successHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func errorHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("request-id", testRequestID)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusBadRequest)
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -120,17 +123,23 @@ func TestNRMessagesNew(t *testing.T) {
 				"timestamp": internal.MatchAnything,
 			},
 			UserAttributes: map[string]interface{}{
-				"id":                             internal.MatchAnything,
-				"span_id":                        internal.MatchAnything,
-				"trace_id":                       internal.MatchAnything,
-				"request.model":                  testModel,
-				"request.max_tokens":             int64(150),
-				"vendor":                         "anthropic",
-				"ingest_source":                  "Go",
-				"duration":                       internal.MatchAnything,
-				"response.model":                 testModel,
-				"response.choices.finish_reason": "end_turn",
-				"response.number_of_messages":    2,
+				"id":                                   internal.MatchAnything,
+				"span_id":                              internal.MatchAnything,
+				"trace_id":                             internal.MatchAnything,
+				"request.model":                        testModel,
+				"request.max_tokens":                   int64(150),
+				"vendor":                               "anthropic",
+				"ingest_source":                        "Go",
+				"duration":                             internal.MatchAnything,
+				"response.model":                       testModel,
+				"response.choices.finish_reason":       "end_turn",
+				"response.number_of_messages":          2,
+				"response.cache_creation_input_tokens": int64(0),
+				"response.cache_read_input_tokens":     int64(0),
+				"response.prompt_tokens":               int64(9),
+				"response.completion_tokens":           int64(12),
+				"response.total_tokens":                int64(21),
+				"request_id":                           testRequestID,
 			},
 		},
 		{
@@ -148,6 +157,7 @@ func TestNRMessagesNew(t *testing.T) {
 				"content":        testPrompt,
 				"vendor":         "anthropic",
 				"ingest_source":  "Go",
+				"request_id":     testRequestID,
 				"response.model": testModel,
 			},
 		},
@@ -166,8 +176,10 @@ func TestNRMessagesNew(t *testing.T) {
 				"content":        testResponse,
 				"vendor":         "anthropic",
 				"ingest_source":  "Go",
+				"request_id":     testRequestID,
 				"response.model": testModel,
 				"is_response":    true,
+				"token_count":    int64(12),
 			},
 		},
 	})
@@ -225,6 +237,7 @@ func TestNRMessagesNewError(t *testing.T) {
 				"ingest_source":               "Go",
 				"duration":                    internal.MatchAnything,
 				"error":                       true,
+				"request_id":                  testRequestID,
 				"response.number_of_messages": 1,
 			},
 		},
@@ -243,6 +256,7 @@ func TestNRMessagesNewError(t *testing.T) {
 				"content":        testPrompt,
 				"vendor":         "anthropic",
 				"ingest_source":  "Go",
+				"request_id":     testRequestID,
 				"response.model": testModel,
 			},
 		},
@@ -261,7 +275,9 @@ func TestNRMessagesNewError(t *testing.T) {
 				"error.message":   internal.MatchAnything,
 			},
 			UserAttributes: map[string]interface{}{
-				"completion_id": internal.MatchAnything,
+				"completion_id":   internal.MatchAnything,
+				"http.statusCode": 400,
+				"error.code":      "invalid_request_error",
 			},
 			AgentAttributes: map[string]interface{}{
 				"llm": true,
@@ -271,6 +287,7 @@ func TestNRMessagesNewError(t *testing.T) {
 }
 
 func streamingHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("request-id", testRequestID)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -385,17 +402,23 @@ func TestNRMessagesNewStreaming(t *testing.T) {
 				"timestamp": internal.MatchAnything,
 			},
 			UserAttributes: map[string]interface{}{
-				"id":                             internal.MatchAnything,
-				"span_id":                        internal.MatchAnything,
-				"trace_id":                       internal.MatchAnything,
-				"request.model":                  testModel,
-				"request.max_tokens":             int64(150),
-				"vendor":                         "anthropic",
-				"ingest_source":                  "Go",
-				"duration":                       internal.MatchAnything,
-				"response.model":                 testModel,
-				"response.choices.finish_reason": "end_turn",
-				"response.number_of_messages":    2,
+				"id":                                   internal.MatchAnything,
+				"span_id":                              internal.MatchAnything,
+				"trace_id":                             internal.MatchAnything,
+				"request.model":                        testModel,
+				"request.max_tokens":                   int64(150),
+				"vendor":                               "anthropic",
+				"ingest_source":                        "Go",
+				"duration":                             internal.MatchAnything,
+				"response.model":                       testModel,
+				"response.choices.finish_reason":       "end_turn",
+				"response.number_of_messages":          2,
+				"response.cache_creation_input_tokens": int64(0),
+				"response.cache_read_input_tokens":     int64(0),
+				"response.prompt_tokens":               int64(9),
+				"response.completion_tokens":           int64(12),
+				"response.total_tokens":                int64(21),
+				"request_id":                           testRequestID,
 			},
 		},
 		{
@@ -413,6 +436,7 @@ func TestNRMessagesNewStreaming(t *testing.T) {
 				"content":        testPrompt,
 				"vendor":         "anthropic",
 				"ingest_source":  "Go",
+				"request_id":     testRequestID,
 				"response.model": testModel,
 			},
 		},
@@ -431,8 +455,10 @@ func TestNRMessagesNewStreaming(t *testing.T) {
 				"content":        testResponse,
 				"vendor":         "anthropic",
 				"ingest_source":  "Go",
+				"request_id":     testRequestID,
 				"response.model": testModel,
 				"is_response":    true,
+				"token_count":    int64(12),
 			},
 		},
 	})
@@ -699,7 +725,7 @@ func TestRecordSummarySuccess(t *testing.T) {
 		StopReason: anthropic.StopReasonEndTurn,
 	}
 
-	svc.recordSummary("cid", "sid", "tid", baseParams(), resp, 100, false)
+	svc.recordSummary("cid", "sid", "tid", baseParams(), resp, 100, false, "")
 
 	app.ExpectCustomEvents(t, []internal.WantEvent{
 		{
@@ -708,17 +734,22 @@ func TestRecordSummarySuccess(t *testing.T) {
 				"timestamp": internal.MatchAnything,
 			},
 			UserAttributes: map[string]interface{}{
-				"id":                             "cid",
-				"span_id":                        "sid",
-				"trace_id":                       "tid",
-				"request.model":                  testModel,
-				"request.max_tokens":             int64(150),
-				"vendor":                         "anthropic",
-				"ingest_source":                  "Go",
-				"duration":                       int64(100),
-				"response.model":                 testModel,
-				"response.choices.finish_reason": "end_turn",
-				"response.number_of_messages":    2,
+				"id":                                   "cid",
+				"span_id":                              "sid",
+				"trace_id":                             "tid",
+				"request.model":                        testModel,
+				"request.max_tokens":                   int64(150),
+				"vendor":                               "anthropic",
+				"ingest_source":                        "Go",
+				"duration":                             int64(100),
+				"response.model":                       testModel,
+				"response.choices.finish_reason":       "end_turn",
+				"response.number_of_messages":          2,
+				"response.cache_creation_input_tokens": int64(0),
+				"response.cache_read_input_tokens":     int64(0),
+				"response.prompt_tokens":               int64(0),
+				"response.completion_tokens":           int64(0),
+				"response.total_tokens":                int64(0),
 			},
 		},
 	})
@@ -727,7 +758,7 @@ func TestRecordSummarySuccess(t *testing.T) {
 func TestRecordSummaryError(t *testing.T) {
 	svc, app := newTestService(t)
 
-	svc.recordSummary("cid", "sid", "tid", baseParams(), nil, 50, true)
+	svc.recordSummary("cid", "sid", "tid", baseParams(), nil, 50, true, "")
 
 	app.ExpectCustomEvents(t, []internal.WantEvent{
 		{
@@ -761,7 +792,7 @@ func TestRecordSummaryWithTemperature(t *testing.T) {
 		StopReason: anthropic.StopReasonEndTurn,
 	}
 
-	svc.recordSummary("cid", "sid", "tid", params, resp, 10, false)
+	svc.recordSummary("cid", "sid", "tid", params, resp, 10, false, "")
 
 	app.ExpectCustomEvents(t, []internal.WantEvent{
 		{
@@ -770,18 +801,23 @@ func TestRecordSummaryWithTemperature(t *testing.T) {
 				"timestamp": internal.MatchAnything,
 			},
 			UserAttributes: map[string]interface{}{
-				"id":                             "cid",
-				"span_id":                        "sid",
-				"trace_id":                       "tid",
-				"request.model":                  testModel,
-				"request.max_tokens":             int64(150),
-				"request.temperature":            0.7,
-				"vendor":                         "anthropic",
-				"ingest_source":                  "Go",
-				"duration":                       int64(10),
-				"response.model":                 testModel,
-				"response.choices.finish_reason": "end_turn",
-				"response.number_of_messages":    2,
+				"id":                                   "cid",
+				"span_id":                              "sid",
+				"trace_id":                             "tid",
+				"request.model":                        testModel,
+				"request.max_tokens":                   int64(150),
+				"request.temperature":                  0.7,
+				"vendor":                               "anthropic",
+				"ingest_source":                        "Go",
+				"duration":                             int64(10),
+				"response.model":                       testModel,
+				"response.choices.finish_reason":       "end_turn",
+				"response.number_of_messages":          2,
+				"response.cache_creation_input_tokens": int64(0),
+				"response.cache_read_input_tokens":     int64(0),
+				"response.prompt_tokens":               int64(0),
+				"response.completion_tokens":           int64(0),
+				"response.total_tokens":                int64(0),
 			},
 		},
 	})
@@ -795,7 +831,7 @@ func TestRecordSummaryCustomAttrs(t *testing.T) {
 		StopReason: anthropic.StopReasonEndTurn,
 	}
 
-	svc.recordSummary("cid", "sid", "tid", baseParams(), resp, 10, false)
+	svc.recordSummary("cid", "sid", "tid", baseParams(), resp, 10, false, "")
 
 	app.ExpectCustomEvents(t, []internal.WantEvent{
 		{
@@ -804,18 +840,23 @@ func TestRecordSummaryCustomAttrs(t *testing.T) {
 				"timestamp": internal.MatchAnything,
 			},
 			UserAttributes: map[string]interface{}{
-				"id":                             "cid",
-				"span_id":                        "sid",
-				"trace_id":                       "tid",
-				"request.model":                  testModel,
-				"request.max_tokens":             int64(150),
-				"vendor":                         "anthropic",
-				"ingest_source":                  "Go",
-				"duration":                       int64(10),
-				"response.model":                 testModel,
-				"response.choices.finish_reason": "end_turn",
-				"response.number_of_messages":    2,
-				"llm.env":                        "prod",
+				"id":                                   "cid",
+				"span_id":                              "sid",
+				"trace_id":                             "tid",
+				"request.model":                        testModel,
+				"request.max_tokens":                   int64(150),
+				"vendor":                               "anthropic",
+				"ingest_source":                        "Go",
+				"duration":                             int64(10),
+				"response.model":                       testModel,
+				"response.choices.finish_reason":       "end_turn",
+				"response.number_of_messages":          2,
+				"response.cache_creation_input_tokens": int64(0),
+				"response.cache_read_input_tokens":     int64(0),
+				"response.prompt_tokens":               int64(0),
+				"response.completion_tokens":           int64(0),
+				"response.total_tokens":                int64(0),
+				"llm.env":                              "prod",
 			},
 		},
 	})
@@ -833,7 +874,7 @@ func TestRecordMessagesWithResp(t *testing.T) {
 		},
 	}
 
-	svc.recordMessages("cid", "sid", "tid", baseParams(), resp)
+	svc.recordMessages("cid", "sid", "tid", baseParams(), resp, "")
 
 	app.ExpectCustomEvents(t, []internal.WantEvent{
 		{
@@ -879,7 +920,7 @@ func TestRecordMessagesWithResp(t *testing.T) {
 func TestRecordMessagesNilResp(t *testing.T) {
 	svc, app := newTestService(t)
 
-	svc.recordMessages("cid", "sid", "tid", baseParams(), nil)
+	svc.recordMessages("cid", "sid", "tid", baseParams(), nil, "")
 
 	app.ExpectCustomEvents(t, []internal.WantEvent{
 		{
@@ -922,7 +963,7 @@ func TestRecordMessagesContentDisabled(t *testing.T) {
 		},
 	}
 
-	svc.recordMessages("cid", "sid", "tid", baseParams(), resp)
+	svc.recordMessages("cid", "sid", "tid", baseParams(), resp, "")
 
 	app.ExpectCustomEvents(t, []internal.WantEvent{
 		{
@@ -1094,4 +1135,68 @@ func TestStreamWrapperCloseNoTxnEndWhenNotOwned(t *testing.T) {
 			AgentAttributes: map[string]interface{}{"llm": true},
 		},
 	})
+}
+
+// --- request_id, error attribute, and token usage helpers ---
+
+func TestRequestIDFrom(t *testing.T) {
+	if got := requestIDFrom(nil, nil); got != "" {
+		t.Errorf("nil inputs: got %q", got)
+	}
+	resp := &http.Response{Header: http.Header{}}
+	resp.Header.Set("request-id", "from-header")
+	if got := requestIDFrom(resp, nil); got != "from-header" {
+		t.Errorf("header: got %q", got)
+	}
+	apiErr := &anthropic.Error{RequestID: "from-error"}
+	if got := requestIDFrom(nil, fmt.Errorf("wrapped: %w", apiErr)); got != "from-error" {
+		t.Errorf("error fallback: got %q", got)
+	}
+	if got := requestIDFrom(&http.Response{Header: http.Header{}}, apiErr); got != "from-error" {
+		t.Errorf("empty header should fall back to error: got %q", got)
+	}
+}
+
+func TestErrorAttributes(t *testing.T) {
+	attrs := errorAttributes("cid", fmt.Errorf("plain"))
+	if len(attrs) != 1 || attrs["completion_id"] != "cid" {
+		t.Errorf("non-API error: got %v", attrs)
+	}
+	attrs = errorAttributes("cid", &anthropic.Error{StatusCode: 429})
+	if attrs["http.statusCode"] != 429 {
+		t.Errorf("status code: got %v", attrs)
+	}
+	if _, ok := attrs["error.code"]; ok {
+		t.Errorf("error.code should be absent when type is unknown: %v", attrs)
+	}
+}
+
+func TestStreamingUsageAndRequestID(t *testing.T) {
+	app := integrationsupport.NewTestApp(nil, noCodeLevelMetrics)
+	nrClient := NewClient(app.Application, mockAnthropicServer(t, streamingHandler)...)
+	stream := nrClient.Messages.NewStreaming(context.Background(), baseParams())
+	for stream.Next() {
+	}
+	if stream.usage.input != 9 || stream.usage.output != 12 {
+		t.Errorf("usage: got %+v, want input=9 output=12", stream.usage)
+	}
+	if got := requestIDFrom(stream.httpResp, nil); got != testRequestID {
+		t.Errorf("request id: got %q, want %q", got, testRequestID)
+	}
+	stream.Close()
+}
+
+func TestNewDoesNotMutateCallerOpts(t *testing.T) {
+	app := integrationsupport.NewTestApp(nil, noCodeLevelMetrics)
+	opts := mockAnthropicServer(t, successHandler)
+	nrClient := NewClient(app.Application)
+	extra := make([]option.RequestOption, len(opts), len(opts)+2)
+	copy(extra, opts)
+	_, err := nrClient.Messages.New(context.Background(), baseParams(), extra...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := extra[:cap(extra)][len(opts)]; got != nil {
+		t.Error("caller's opts backing array was modified")
+	}
 }

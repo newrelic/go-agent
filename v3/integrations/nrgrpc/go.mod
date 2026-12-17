@@ -1,6 +1,6 @@
 module github.com/newrelic/go-agent/v3/integrations/nrgrpc
 
-go 1.25
+go 1.26
 
 require (
 	// protobuf v1.3.0 is the earliest version using modules, we use v1.3.1
@@ -12,7 +12,7 @@ require (
 )
 
 require (
-	github.com/newrelic/go-agent/v3 v3.46.0
+	github.com/newrelic/go-agent/v3 v3.47.0
 	github.com/newrelic/go-agent/v3/integrations/nrsecurityagent v1.1.0
 )
 

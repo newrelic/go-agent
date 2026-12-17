@@ -63,6 +63,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/newrelic/go-agent/v3/internal"
 	"github.com/newrelic/go-agent/v3/newrelic"
 	"github.com/newrelic/go-agent/v3/newrelic/integrationsupport"
 
@@ -76,6 +77,17 @@ import (
 )
 
 const spanEventEventsDroppedMetricName = "Supportability/Go/SpanEvent/Events/Dropped"
+
+// Supportability/Tracing/Go/OpenTelemetryBridge/{enabled|disabled}, reported
+// at most once per process each.
+var (
+	reportEnabled = sync.OnceFunc(func() {
+		internal.TrackUsage("Tracing", "Go", "OpenTelemetryBridge", "enabled")
+	})
+	reportDisabled = sync.OnceFunc(func() {
+		internal.TrackUsage("Tracing", "Go", "OpenTelemetryBridge", "disabled")
+	})
+)
 
 // defaultExcludedTracers lists OTel Tracer (instrumentation scope) names that are
 // excluded by default.  The Go agent has no auto-instrumentation, so nothing
@@ -182,14 +194,17 @@ func NewTracerProvider(app *newrelic.Application, opts ...trace.TracerProviderOp
 	cfg, ok := app.Config()
 	if !ok {
 		// don't send traces to new relic
+		reportDisabled()
 		return trace.NewTracerProvider(opts...)
 	}
 
 	if !cfg.OpenTelemetry.Enabled || !cfg.OpenTelemetry.Traces.Enabled {
 		// don't send traces to new relic
+		reportDisabled()
 		return trace.NewTracerProvider(opts...)
 	}
 
+	reportEnabled()
 	return &hybridTracerProvider{
 		app:      app,
 		provider: trace.NewTracerProvider(opts...),
@@ -388,14 +403,14 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				p.txn.NoticeError(nrErr)
 			}
 			for _, link := range links {
-				integrationsupport.AddLinkToTransaction(p.txn, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime())
+				integrationsupport.AddLinkToTransaction(p.txn, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime(), otelToNRAttributes(link.Attributes))
 			}
 			for j, event := range events {
 				if j > 99 {
 					p.app.RecordCustomMetric(spanEventEventsDroppedMetricName, 1.0)
 					continue
 				}
-				integrationsupport.AddSpanEventEventToTransaction(p.txn, event.Name, event.Time, otelEventAttributes(event.Attributes))
+				integrationsupport.AddSpanEventEventToTransaction(p.txn, event.Name, event.Time, otelToNRAttributes(event.Attributes))
 			}
 
 			// Add Instrumentation Scope to txn as agent attributes
@@ -416,14 +431,14 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				p.seg.parentTxn.NoticeError(nrErr)
 			}
 			for _, link := range links {
-				integrationsupport.AddLinkToSegment(p.seg.seg, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime())
+				integrationsupport.AddLinkToSegment(p.seg.seg, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime(), otelToNRAttributes(link.Attributes))
 			}
 			for i, event := range events {
 				if i > 99 {
 					p.app.RecordCustomMetric(spanEventEventsDroppedMetricName, 1.0)
 					continue
 				}
-				integrationsupport.AddSpanEventToSegment(p.seg.seg, event.Name, event.Time, otelEventAttributes(event.Attributes))
+				integrationsupport.AddSpanEventToSegment(p.seg.seg, event.Name, event.Time, otelToNRAttributes(event.Attributes))
 			}
 			// Add Instrumentation Scope to segment as agent attributes
 			addInstrumentationScopeAttributes(scope, func(k, v string) {
@@ -437,6 +452,21 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 			p.seg.seg.End()
 		}
 	})
+}
+
+// otelToNRAttributes converts an attribute.KeyValue slice such as would be used by the OTEL SDK into the more general map of
+// string to any attribute set used by New Relic.
+func otelToNRAttributes(attrs []attribute.KeyValue) map[string]any {
+	if len(attrs) == 0 {
+		return nil
+	}
+	a := make(map[string]any)
+	for _, otelAttr := range attrs {
+		if otelAttr.IsValid() {
+			a[otelAttr.Key] = otelAttr.Value.AsInterface()
+		}
+	}
+	return a
 }
 
 // addInstrumentationScopeAttributes adds the instrumentation scope name/version

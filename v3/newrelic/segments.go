@@ -28,9 +28,10 @@ type Segment struct {
 // LinkedSpan references another segment (possibly from an external source like OTEL)
 // from this one.
 type LinkedSpan struct {
-	spanID    string
-	traceID   string
-	startTime time.Time
+	spanID     string
+	traceID    string
+	startTime  time.Time
+	attributes SpanEventAttributes
 }
 
 type SpanEventAttributes interface {
@@ -60,6 +61,12 @@ func (s *LinkedSpan) WriteJSONWithContainer(buf *bytes.Buffer, e *spanEvent) {
 	buf.WriteByte('}')
 	buf.WriteByte(',')
 	buf.WriteByte('{')
+	w = jsonFieldsWriter{buf: buf}
+	if s.attributes != nil {
+		s.attributes.WriteAttributes(func(key string, val any) {
+			writeAttributeValueJSON(&w, key, val)
+		})
+	}
 	buf.WriteByte('}')
 	buf.WriteByte(',')
 	buf.WriteByte('{')
