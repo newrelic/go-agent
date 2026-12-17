@@ -1,3 +1,20 @@
+## 3.47.0
+ * Added update for the `nrotelhybrid` to v1.0.1
+     * adds spanlink attributes, supportability metrics
+ * `nranthropic` update to v1.0.1
+     * refactor usage tokens into `applyToSummary` method 
+     * capture HTTP response and add to `LlmChatCompletionSummary` and `LlmChatCompletionMessage` events
+     * add `http.statusCode` and `error.code` to error attributes
+     * update tests
+ * Code Level Metrics is now off by default and officially **deprecated**.
+     * **WARNING** this feature will be removed from the agent in a future release.
+ * Profiling supportability metrics added.
+### Support statement
+We use the latest version of the Go language. At minimum, you should be using no version of Go older than what is supported by the Go team themselves.
+See the [Go agent EOL Policy](https://docs.newrelic.com/docs/apm/agents/go-agent/get-started/go-agent-eol-policy/) for details about supported versions of the Go agent and third-party components.
+
+
+
 ## 3.46.0
 ### Added
   * Added new integration `nrotelhybrid` that translates OpenTelemetry Tracing API spans into New Relic transactions, segments, and spans
