@@ -388,7 +388,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				p.txn.NoticeError(nrErr)
 			}
 			for _, link := range links {
-				integrationsupport.AddLinkToTransaction(p.txn, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime(), link.Attributes)
+				integrationsupport.AddLinkToTransaction(p.txn, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime(), otelEventAttributes(link.Attributes))
 			}
 			for j, event := range events {
 				if j > 99 {
@@ -416,7 +416,7 @@ func (p *hybridSpan) End(options ...oteltrace.SpanEndOption) {
 				p.seg.parentTxn.NoticeError(nrErr)
 			}
 			for _, link := range links {
-				integrationsupport.AddLinkToSegment(p.seg.seg, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime(), link.Attributes)
+				integrationsupport.AddLinkToSegment(p.seg.seg, link.SpanContext.SpanID().String(), link.SpanContext.TraceID().String(), p.StartTime(), otelEventAttributes(link.Attributes))
 			}
 			for i, event := range events {
 				if i > 99 {
