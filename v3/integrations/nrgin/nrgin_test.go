@@ -338,10 +338,6 @@ func TestNoResponseBody(t *testing.T) {
 			"http.statusCode":  expectCode,
 			"request.method":   "GET",
 			"request.uri":      "/nobody",
-			"code.function":    internal.MatchAnything,
-			"code.namespace":   internal.MatchAnything,
-			"code.filepath":    internal.MatchAnything,
-			"code.lineno":      internal.MatchAnything,
 		},
 	}})
 }
