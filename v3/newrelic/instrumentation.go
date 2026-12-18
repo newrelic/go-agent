@@ -93,7 +93,7 @@ func WrapHandle(app *Application, pattern string, handler http.Handler, options 
 	})
 }
 
-// AddCodeLevelMetricsTraceOptions adds trace options to an existing slice of TraceOption objects depending on how code level metrics is configured
+// Deprecated: AddCodeLevelMetricsTraceOptions adds trace options to an existing slice of TraceOption objects depending on how code level metrics is configured
 // in your application.
 // Please call cache:=newrelic.NewCachedCodeLocation() before calling this function, and pass the cache to us in order to allow you to optimize the
 // performance and accuracy of this function.

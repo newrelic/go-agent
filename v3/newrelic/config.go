@@ -646,7 +646,7 @@ type Config struct {
 	// error if it is set.
 	Error error
 
-	// DEPRECATED: CodeLevelMetrics contains fields which control the collection and reporting
+	// Deprecated: CodeLevelMetrics contains fields which control the collection and reporting
 	// of source code context information associated with telemetry data.
 	//
 	// This feature is now deprecated. It is now OFF by default and will be fully removed
@@ -797,7 +797,7 @@ type Config struct {
 	}
 }
 
-// CodeLevelMetricsScope is a bit-encoded value. Each such value describes
+// Deprecated: CodeLevelMetricsScope is a bit-encoded value. Each such value describes
 // a trace type for which code-level metrics are to be collected and
 // reported.
 type CodeLevelMetricsScope uint32
@@ -822,7 +822,7 @@ const (
 	AllCLM         CodeLevelMetricsScope = 0
 )
 
-// CodeLevelMetricsScopeLabelToValue accepts a number of string values representing
+// Deprecated: CodeLevelMetricsScopeLabelToValue accepts a number of string values representing
 // the possible scope restrictions available for the agent, returning the
 // CodeLevelMetricsScope value which represents the combination of all of the given
 // labels. This value is suitable to be presented to ConfigCodeLevelMetricsScope.
@@ -857,7 +857,7 @@ func CodeLevelMetricsScopeLabelToValue(labels ...string) (CodeLevelMetricsScope,
 	return scope, ok
 }
 
-// UnmarshalText allows for a CodeLevelMetricsScope value to be read from a JSON
+// Deprecated: UnmarshalText allows for a CodeLevelMetricsScope value to be read from a JSON
 // string (or other text encodings) whose value is a comma-separated list of scope labels.
 func (s *CodeLevelMetricsScope) UnmarshalText(b []byte) error {
 	var ok bool
@@ -869,7 +869,7 @@ func (s *CodeLevelMetricsScope) UnmarshalText(b []byte) error {
 	return nil
 }
 
-// MarshalText allows for a CodeLevelMetrics value to be encoded into JSON strings and other
+// Deprecated: MarshalText allows for a CodeLevelMetrics value to be encoded into JSON strings and other
 // text encodings.
 func (s CodeLevelMetricsScope) MarshalText() ([]byte, error) {
 	if s == 0 || s == AllCLM {
@@ -883,7 +883,7 @@ func (s CodeLevelMetricsScope) MarshalText() ([]byte, error) {
 	return nil, fmt.Errorf("unrecognized bit pattern in CodeLevelMetricsScope value")
 }
 
-// CodeLevelMetricsScopeLabelListToValue is a convenience function which
+// Deprecated: CodeLevelMetricsScopeLabelListToValue is a convenience function which
 // is like CodeLevelMetricsScopeLabeltoValue except that it takes a single
 // string which contains comma-separated values instead of an already-broken-out
 // set of individual label strings.
