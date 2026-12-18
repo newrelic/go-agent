@@ -148,7 +148,7 @@ func ConfigAIMonitoringStreamingEnabled(enabled bool) ConfigOption {
 	}
 }
 
-// ConfigCodeLevelMetricsEnabled turns on or off the collection of code
+// Deprecated: ConfigCodeLevelMetricsEnabled turns on or off the collection of code
 // level metrics entirely.
 func ConfigCodeLevelMetricsEnabled(enabled bool) ConfigOption {
 	return func(cfg *Config) {
@@ -164,7 +164,7 @@ func ConfigDatastoreRawQuery(enabled bool) ConfigOption {
 	}
 }
 
-// ConfigCodeLevelMetricsIgnoredPrefix alters the way the Code Level Metrics
+// Deprecated: ConfigCodeLevelMetricsIgnoredPrefix alters the way the Code Level Metrics
 // collection code searches for the right function to report for a given
 // telemetry trace. It will find the innermost function whose name does NOT
 // begin with any of the strings given here. By default (or if no paramters are given),
@@ -182,7 +182,7 @@ func ConfigCodeLevelMetricsIgnoredPrefix(prefix ...string) ConfigOption {
 	return ConfigCodeLevelMetricsIgnoredPrefixes(prefix...)
 }
 
-// ConfigCodeLevelMetricsIgnoredPrefixes alters the way the Code Level Metrics
+// Deprecated: ConfigCodeLevelMetricsIgnoredPrefixes alters the way the Code Level Metrics
 // collection code searches for the right function to report for a given
 // telemetry trace. It will find the innermost function whose name does NOT
 // begin with any of the strings given here. By default (or if no paramters are given),
@@ -200,7 +200,7 @@ func ConfigCodeLevelMetricsIgnoredPrefixes(prefix ...string) ConfigOption {
 	}
 }
 
-// ConfigCodeLevelMetricsRedactIgnoredPrefixes controls whether the names
+// Deprecated: ConfigCodeLevelMetricsRedactIgnoredPrefixes controls whether the names
 // of ignored modules should be redacted from the agent configuration data
 // reported and visible in the New Relic UI. Since one of the reasons these
 // modules may be excluded is to preserve confidentiality of module or
@@ -216,7 +216,7 @@ func ConfigCodeLevelMetricsRedactIgnoredPrefixes(enabled bool) ConfigOption {
 	}
 }
 
-// ConfigCodeLevelMetricsRedactPathPrefixes controls whether the names
+// Deprecated: ConfigCodeLevelMetricsRedactPathPrefixes controls whether the names
 // of source code parent directories should be redacted from the agent configuration data
 // reported and visible in the New Relic UI. Since one of the reasons these
 // path prefixes may be excluded is to preserve confidentiality of
@@ -232,7 +232,7 @@ func ConfigCodeLevelMetricsRedactPathPrefixes(enabled bool) ConfigOption {
 	}
 }
 
-// ConfigCodeLevelMetricsScope narrows the scope of where code level
+// Deprecated: ConfigCodeLevelMetricsScope narrows the scope of where code level
 // metrics are to be used. By default, if CodeLevelMetrics are enabled,
 // they apply everywhere the agent currently supports them. To narrow
 // this, supply a list of one or more CodeLevelMetricsScope values
@@ -247,7 +247,7 @@ func ConfigCodeLevelMetricsScope(scope CodeLevelMetricsScope) ConfigOption {
 	}
 }
 
-// ConfigCodeLevelMetricsPathPrefix specifies the filename pattern(s) that describe(s) the start of
+// Deprecated: ConfigCodeLevelMetricsPathPrefix specifies the filename pattern(s) that describe(s) the start of
 // the project area(s). When reporting a source filename for Code Level Metrics, and any of the
 // values in the path prefix list are found in the source filename, anything before that prefix
 // is discarded from the file pathname. This will be based on the first value in the prefix list
@@ -271,7 +271,7 @@ func ConfigCodeLevelMetricsPathPrefix(prefix ...string) ConfigOption {
 	return ConfigCodeLevelMetricsPathPrefixes(prefix...)
 }
 
-// ConfigCodeLevelMetricsPathPrefixes specifies the filename pattern(s) that describe(s) the start of
+// Deprecated: ConfigCodeLevelMetricsPathPrefixes specifies the filename pattern(s) that describe(s) the start of
 // the project area(s). When reporting a source filename for Code Level Metrics, and any of the
 // values in the path prefix list are found in the source filename, anything before that prefix
 // is discarded from the file pathname. This will be based on the first value in the prefix list

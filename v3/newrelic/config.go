@@ -646,7 +646,7 @@ type Config struct {
 	// error if it is set.
 	Error error
 
-	// DEPRECATED: CodeLevelMetrics contains fields which control the collection and reporting
+	// Deprecated: CodeLevelMetrics contains fields which control the collection and reporting
 	// of source code context information associated with telemetry data.
 	//
 	// This feature is now deprecated. It is now OFF by default and will be fully removed
@@ -797,7 +797,7 @@ type Config struct {
 	}
 }
 
-// CodeLevelMetricsScope is a bit-encoded value. Each such value describes
+// Deprecated: CodeLevelMetricsScope is a bit-encoded value. Each such value describes
 // a trace type for which code-level metrics are to be collected and
 // reported.
 type CodeLevelMetricsScope uint32
