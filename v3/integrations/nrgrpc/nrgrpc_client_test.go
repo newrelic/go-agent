@@ -4,6 +4,7 @@
 package nrgrpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -350,6 +351,54 @@ func TestStreamUnaryClientInterceptor(t *testing.T) {
 			}},
 		},
 	}})
+}
+
+func TestStreamUnaryClientInterceptorRecvMsgUntilEOF(t *testing.T) {
+	var logs bytes.Buffer
+	app := integrationsupport.NewTestApp(replyFn, integrationsupport.ConfigFullTraces, newrelic.ConfigCodeLevelMetricsEnabled(false), newrelic.ConfigDebugLogger(&logs))
+	txn := app.StartTransaction("StreamUnary")
+	ctx := newrelic.NewContext(context.Background(), txn)
+
+	s, conn := newTestServerAndConn(t, nil)
+	defer s.Stop()
+	defer conn.Close()
+
+	client := testapp.NewTestApplicationClient(conn)
+	stream, err := client.DoStreamUnary(ctx)
+	if err != nil {
+		t.Fatal("client call to DoStreamUnary failed", err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := stream.Send(&testapp.Message{Text: "Hello DoStreamUnary"}); err != nil {
+			t.Fatal("failure to Send", err)
+		}
+	}
+	if err := stream.CloseSend(); err != nil {
+		t.Fatal("failure to CloseSend", err)
+	}
+	var recved int
+	for {
+		err := stream.RecvMsg(&testapp.Message{})
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal("error receiving message", err)
+		}
+		recved++
+	}
+	if recved != 1 {
+		t.Fatal("received incorrect number of messages from server", recved)
+	}
+	txn.End()
+
+	if bytes.Contains(logs.Bytes(), []byte("unable to end external segment")) {
+		t.Fatal("segment was ended more than once")
+	}
+
+	app.ExpectMetricsPresent(t, []internal.WantMetric{
+		{Name: "External/bufnet/gRPC/TestApplication/DoStreamUnary", Scope: "OtherTransaction/Go/StreamUnary", Data: []float64{1}},
+	})
 }
 
 func TestStreamStreamClientInterceptor(t *testing.T) {
