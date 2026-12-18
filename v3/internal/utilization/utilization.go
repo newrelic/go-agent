@@ -19,6 +19,9 @@ const (
 	metadataVersion = 5
 )
 
+// dockerID is a variable so tests can stub it.
+var dockerID = sysinfo.DockerID
+
 // Config controls the behavior of utilization information capture.
 type Config struct {
 	DetectAWS         bool
@@ -81,10 +84,11 @@ type vendors struct {
 	PCF        *pcf        `json:"pcf,omitempty"`
 	Docker     *docker     `json:"docker,omitempty"`
 	Kubernetes *kubernetes `json:"kubernetes,omitempty"`
+	ECS        *ecs        `json:"ecs,omitempty"`
 }
 
 func (v *vendors) AnySet() bool {
-	return v.AWS != nil || v.Azure != nil || v.GCP != nil || v.PCF != nil || v.Docker != nil || v.Kubernetes != nil
+	return v.AWS != nil || v.Azure != nil || v.GCP != nil || v.PCF != nil || v.Docker != nil || v.Kubernetes != nil || v.ECS != nil
 }
 func (v *vendors) isEmpty() bool {
 	return nil == v || *v == vendors{}
@@ -166,6 +170,7 @@ func gatherWithClient(config Config, lg logger.Logger, client *http.Client) *Dat
 
 	if config.DetectAWS {
 		goGather("aws", gatherAWS)
+		goGather("ecs", gatherECS)
 	}
 
 	if config.DetectAzure {
@@ -201,7 +206,7 @@ func gatherWithClient(config Config, lg logger.Logger, client *http.Client) *Dat
 	}
 
 	if config.DetectDocker {
-		if id, err := sysinfo.DockerID(); err != nil {
+		if id, err := dockerID(); err != nil {
 			if err != sysinfo.ErrFeatureUnsupported &&
 				err != sysinfo.ErrDockerNotFound {
 				warnGatherError("docker", err)
@@ -222,6 +227,11 @@ func gatherWithClient(config Config, lg logger.Logger, client *http.Client) *Dat
 
 	// Now we wait for everything!
 	wg.Wait()
+
+	// On ECS the Docker ID found above may be that of the pause container.
+	if d := uDat.Vendors.Docker; d != nil {
+		uDat.Vendors.Docker = &docker{ID: preferECSDockerID(d.ID, uDat.Vendors.ECS)}
+	}
 
 	// Override whatever needs to be overridden.
 	uDat.Config = overrideFromConfig(config)
