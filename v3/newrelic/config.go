@@ -1078,7 +1078,7 @@ const (
 
 // The following errors will be returned if your Config fails to validate.
 var (
-	errLicenseLen                       = fmt.Errorf("license length is not %d", licenseLength)
+	errLicenseLen                       = fmt.Errorf("invalid NEW_RELIC_LICENSE_KEY: must be %d characters", licenseLength)
 	errAppNameMissing                   = errors.New("string AppName required")
 	errAppNameLimit                     = fmt.Errorf("max of %d rollup application names", appNameLimit)
 	errHighSecurityWithSecurityPolicies = errors.New("SecurityPoliciesToken and HighSecurity are incompatible; please ensure HighSecurity is set to false if SecurityPoliciesToken is a non-empty string and a security policy has been set for your account")
