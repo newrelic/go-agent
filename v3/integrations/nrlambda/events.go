@@ -154,6 +154,13 @@ func eventWebRequest(event interface{}) *newrelic.WebRequest {
 	case *events.APIGatewayProxyRequest:
 		return eventWebRequest(safeDereference(r))
 
+	case events.APIGatewayV2HTTPRequest:
+		request.Method = r.RequestContext.HTTP.Method
+		path = r.RequestContext.HTTP.Path
+		headers = r.Headers
+	case *events.APIGatewayV2HTTPRequest:
+		return eventWebRequest(safeDereference(r))
+
 	case events.ALBTargetGroupRequest:
 		request.Method = r.HTTPMethod
 		path = r.Path
@@ -210,6 +217,13 @@ func eventResponse(event interface{}) *response {
 		headers = r.Headers
 		multiValueHeaders = r.MultiValueHeaders
 	case *events.APIGatewayProxyResponse:
+		return eventResponse(safeDereference(r))
+
+	case events.APIGatewayV2HTTPResponse:
+		code = r.StatusCode
+		headers = r.Headers
+		multiValueHeaders = nil // payload format 2.0 does not support multi-value headers
+	case *events.APIGatewayV2HTTPResponse:
 		return eventResponse(safeDereference(r))
 
 	case events.ALBTargetGroupResponse:

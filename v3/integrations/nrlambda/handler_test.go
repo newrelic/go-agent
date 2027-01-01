@@ -404,6 +404,64 @@ func TestDistributedTracing(t *testing.T) {
 	}
 }
 
+func TestDistributedTracingAPIGatewayV2HTTP(t *testing.T) {
+	originalHandler := func(events.APIGatewayV2HTTPRequest) {}
+	app := testApp(distributedTracingEnabled, t)
+	wrapped := Wrap(originalHandler, app)
+	w := wrapped.(*wrappedHandler)
+	w.functionName = "functionName"
+	buf := &bytes.Buffer{}
+	w.hasWriter = bufWriterProvider{buf}
+
+	dtHdr := http.Header{}
+	app.StartTransaction("hello").InsertDistributedTraceHeaders(dtHdr)
+	hdr := map[string]string{
+		"X-Forwarded-Port":  "4000",
+		"X-Forwarded-Proto": "HTTPS",
+	}
+	for k := range dtHdr {
+		if v := dtHdr.Get(k); v != "" {
+			hdr[k] = v
+		}
+	}
+	req := events.APIGatewayV2HTTPRequest{Headers: hdr}
+	reqbytes, err := json.Marshal(req)
+	if err != nil {
+		t.Error("unable to marshal json", err)
+	}
+
+	resp, err := wrapped.Invoke(context.Background(), reqbytes)
+	if err != nil {
+		t.Error(err, string(resp))
+	}
+	app.Private.(internal.Expect).ExpectTxnEvents(t, []internal.WantEvent{{
+		Intrinsics: map[string]interface{}{
+			"name":                     "WebTransaction/Go/functionName",
+			"nr.apdexPerfZone":         "S",
+			"parent.account":           "1",
+			"parent.app":               "1",
+			"parent.transportType":     "HTTPS",
+			"parent.type":              "App",
+			"guid":                     internal.MatchAnything,
+			"parent.transportDuration": internal.MatchAnything,
+			"parentId":                 internal.MatchAnything,
+			"parentSpanId":             internal.MatchAnything,
+			"priority":                 internal.MatchAnything,
+			"sampled":                  internal.MatchAnything,
+			"traceId":                  internal.MatchAnything,
+		},
+		UserAttributes: map[string]interface{}{},
+		AgentAttributes: map[string]interface{}{
+			"aws.lambda.coldStart":             true,
+			"request.uri":                      "//:4000",
+			"aws.lambda.eventSource.eventType": "apiGateway",
+		},
+	}})
+	if 0 == buf.Len() {
+		t.Error("no output written")
+	}
+}
+
 func TestEventARN(t *testing.T) {
 	originalHandler := func(events.DynamoDBEvent) {}
 	app := testApp(nil, t)
