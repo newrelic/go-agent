@@ -243,6 +243,61 @@ func TestEventWebRequest(t *testing.T) {
 		},
 
 		{
+			testname:   "empty APIGatewayV2HTTPRequest",
+			input:      events.APIGatewayV2HTTPRequest{},
+			numHeaders: 0,
+			method:     "",
+			urlString:  "",
+			transport:  newrelic.TransportUnknown,
+		},
+		{
+			testname: "populated APIGatewayV2HTTPRequest",
+			input: events.APIGatewayV2HTTPRequest{
+				Headers: map[string]string{
+					"x-forwarded-port":  "4000",
+					"x-forwarded-proto": "HTTPS",
+				},
+				RequestContext: events.APIGatewayV2HTTPRequestContext{
+					HTTP: events.APIGatewayV2HTTPRequestContextHTTPDescription{
+						Method: "GET",
+						Path:   "the/path",
+					},
+				},
+			},
+			numHeaders: 2,
+			method:     "GET",
+			urlString:  "//:4000/the/path",
+			transport:  newrelic.TransportHTTPS,
+		},
+		{
+			testname:   "nil *APIGatewayV2HTTPRequest",
+			input:      (*events.APIGatewayV2HTTPRequest)(nil),
+			numHeaders: 0,
+			method:     "",
+			urlString:  "",
+			transport:  newrelic.TransportUnknown,
+		},
+		{
+			testname: "populated *APIGatewayV2HTTPRequest",
+			input: &events.APIGatewayV2HTTPRequest{
+				Headers: map[string]string{
+					"x-forwarded-port":  "4000",
+					"x-forwarded-proto": "HTTPS",
+				},
+				RequestContext: events.APIGatewayV2HTTPRequestContext{
+					HTTP: events.APIGatewayV2HTTPRequestContextHTTPDescription{
+						Method: "GET",
+						Path:   "the/path",
+					},
+				},
+			},
+			numHeaders: 2,
+			method:     "GET",
+			urlString:  "//:4000/the/path",
+			transport:  newrelic.TransportHTTPS,
+		},
+
+		{
 			testname:   "empty ALBTargetGroupRequest",
 			input:      events.ALBTargetGroupRequest{},
 			numHeaders: 0,
@@ -478,6 +533,59 @@ func TestEventResponse(t *testing.T) {
 					StatusCode:        200,
 					Headers:           tc.headers,
 					MultiValueHeaders: tc.multiValueHeaders,
+				}
+				runTest(t, input, &response{
+					header: tc.wantHeaders,
+					code:   200,
+				})
+			})
+		}
+	})
+
+	t.Run("APIGatewayV2HTTPResponse", func(t *testing.T) {
+		t.Run("empty", func(t *testing.T) {
+			input := events.APIGatewayV2HTTPResponse{}
+			runTest(t, input, &response{
+				header: http.Header{},
+				code:   0,
+			})
+		})
+
+		for _, tc := range testcases {
+			if len(tc.multiValueHeaders) > 0 {
+				// payload format 2.0 does not support multi-value headers
+				continue
+			}
+			t.Run(tc.testname, func(t *testing.T) {
+				input := events.APIGatewayV2HTTPResponse{
+					StatusCode: 200,
+					Headers:    tc.headers,
+				}
+				runTest(t, input, &response{
+					header: tc.wantHeaders,
+					code:   200,
+				})
+			})
+		}
+	})
+	t.Run("*APIGatewayV2HTTPResponse", func(t *testing.T) {
+		t.Run("nil", func(t *testing.T) {
+			input := (*events.APIGatewayV2HTTPResponse)(nil)
+			runTest(t, input, &response{
+				header: http.Header{},
+				code:   0,
+			})
+		})
+
+		for _, tc := range testcases {
+			if len(tc.multiValueHeaders) > 0 {
+				// payload format 2.0 does not support multi-value headers
+				continue
+			}
+			t.Run(tc.testname, func(t *testing.T) {
+				input := &events.APIGatewayV2HTTPResponse{
+					StatusCode: 200,
+					Headers:    tc.headers,
 				}
 				runTest(t, input, &response{
 					header: tc.wantHeaders,
